@@ -114,11 +114,16 @@ function main() {
     path.join(DIST_REPO_DIR, 'total.svg'),
   );
 
-  // Also ensure repo.json reflects live plugin count while preserving existing structure.
+  // Also ensure repo.json reflects live plugin count and source commit while preserving existing structure.
   const repoJsonPath = path.join(DIST_REPO_DIR, 'repo.json');
   const repoMeta = fs.existsSync(repoJsonPath)
     ? JSON.parse(fs.readFileSync(repoJsonPath, 'utf8'))
     : {};
+  const sourceCommit =
+    process.env.SOURCE_SHA ||
+    process.env.GITHUB_SHA ||
+    repoMeta.meta?.sourceCommit ||
+    null;
   const updatedMeta = {
     ...repoMeta,
     meta: {
@@ -127,6 +132,7 @@ function main() {
       website: 'https://projectnox-org.github.io',
       catalogUrl: `${EXPECTED_RAW_PREFIX}.dist/plugins.min.json`,
       pluginCount: count,
+      ...(sourceCommit ? { sourceCommit } : {}),
     },
   };
   fs.writeFileSync(repoJsonPath, JSON.stringify(updatedMeta, null, 2) + '\n');
@@ -145,18 +151,18 @@ function main() {
   }
 
   runGit(['add', '-A']);
-  const sourceSha = (process.env.GITHUB_SHA || 'local').slice(0, 12);
+  const sourceRef = (sourceCommit || 'local').slice(0, 12);
   runGit([
     'commit',
     '-m',
-    `Update novel extensions catalog (${count} plugins)\n\nBuilt on commit: ${process.env.GITHUB_SHA || 'local'}`,
+    `Update novel extensions catalog (${count} plugins)\n\nBuilt on commit: ${sourceCommit || 'local'}`,
   ]);
   const commitSha = runGit(['rev-parse', 'HEAD']);
 
   if (process.env.PUSH_DIST === 'true') {
     runGit(['push', 'origin', `HEAD:${TARGET_BRANCH}`]);
     console.log(
-      `[Publish] Pushed ${count} plugins to ${TARGET_BRANCH} from ${sourceSha}.`,
+      `[Publish] Pushed ${count} plugins to ${TARGET_BRANCH} from ${sourceRef}.`,
     );
   } else {
     console.log(`[Publish] Staged ${count} plugins locally (PUSH_DIST!=true).`);

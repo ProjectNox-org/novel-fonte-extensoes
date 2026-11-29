@@ -58,17 +58,20 @@ jobs:
       - name: Validate built catalog & consistency
         run: python3 .github/scripts/check-consistency.py --validate-catalog
 
-      - name: Verify cross-repo PAT before checkout
+      - name: Check optional cross-repo PAT availability
         id: auth_check
         env:
           PUBLISH_TOKEN: ${{ secrets.BOT_PAT || secrets.SYNC_PAT }}
         run: |
-          if [ -z "$PUBLISH_TOKEN" ]; then
-            echo "::error title=Credencial Cross-Repo Ausente::Configure o secret BOT_PAT ou SYNC_PAT em ProjectNox-org/novel-fonte-extensoes -> Settings -> Secrets and variables -> Actions (deploy keys estão desabilitadas na organização ProjectNox-org)."
-            exit 1
+          if [ -n "$PUBLISH_TOKEN" ]; then
+            echo "has_pat=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_pat=false" >> "$GITHUB_OUTPUT"
+            echo "No BOT_PAT/SYNC_PAT configured on novel-fonte-extensoes. Build & catalog validation passed; distribution publishing runs automatically via ProjectNox-org/novel-extensoes (.github/workflows/publish_from_source.yml) using its native GITHUB_TOKEN."
           fi
 
       - name: Checkout novel-extensoes (repo)
+        if: steps.auth_check.outputs.has_pat == 'true'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: ProjectNox-org/novel-extensoes
@@ -78,9 +81,11 @@ jobs:
           persist-credentials: true
 
       - name: Publish compiled catalog to ProjectNox-org/novel-extensoes (repo)
+        if: steps.auth_check.outputs.has_pat == 'true'
         env:
           DIST_BRANCH: repo
           PUSH_DIST: 'true'
+          SOURCE_SHA: ${{ github.sha }}
         run: |
           git -C dist-repo config user.name "github-actions[bot]"
           git -C dist-repo config user.email "41898282+github-actions[bot]@users.noreply.github.com"
