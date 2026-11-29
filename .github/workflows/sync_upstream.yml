@@ -46,6 +46,30 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
+      - name: Validate authentication & push mode
+        id: auth_probe
+        env:
+          BOT_OR_SYNC_PAT: ${{ secrets.BOT_PAT || secrets.SYNC_PAT }}
+        run: |
+          if [ -z "$BOT_OR_SYNC_PAT" ]; then
+            echo "has_pat=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::Secret BOT_PAT/SYNC_PAT ausente em ProjectNox-org/novel-fonte-extensoes. O sync usará GITHUB_TOKEN + disparo explícito de build_push.yml, mas a publicação cross-repo em ProjectNox-org/novel-extensoes exige BOT_PAT ou SYNC_PAT."
+            exit 0
+          fi
+
+          AUTH_STATUS=$(curl -s -o /tmp/gh_auth_check.json -w "%{http_code}" \
+            -H "Authorization: Bearer $BOT_OR_SYNC_PAT" \
+            -H "User-Agent: ProjectNox-Novel-SyncAuth" \
+            https://api.github.com/user)
+          rm -f /tmp/gh_auth_check.json
+
+          if [ "$AUTH_STATUS" -eq 401 ]; then
+            echo "::error::Credencial BOT_PAT/SYNC_PAT inválida ou expirada (HTTP 401)."
+            exit 1
+          fi
+          echo "has_pat=true" >> "$GITHUB_OUTPUT"
+          echo "✅ PAT cross-repo validado (HTTP $AUTH_STATUS). Push automático em main acionará build_push.yml."
+
       - name: Watchdog guard & mode detection
         id: guard
         env:
@@ -147,8 +171,8 @@ jobs:
         if: steps.sync.conclusion == 'success' && steps.check_upstream.outputs.has_changes == 'true'
         run: python3 .github/scripts/check-consistency.py
 
-      - name: Dispatch Build and Publish when changes synced
-        if: steps.sync.outputs.synced == 'true'
+      - name: Dispatch Build and Publish fallback (when using github.token)
+        if: steps.sync.outputs.synced == 'true' && steps.auth_probe.outputs.has_pat != 'true'
         run: gh workflow run build_push.yml --ref main
 
       - name: Trigger next check (adaptive cloud pulse)

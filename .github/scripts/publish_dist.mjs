@@ -80,6 +80,25 @@ function runGit(args, cwd = DIST_REPO_DIR) {
   return execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();
 }
 
+function setOutput(name, value) {
+  const out = process.env.GITHUB_OUTPUT;
+  if (out) {
+    fs.appendFileSync(out, `${name}=${value}\n`);
+  }
+}
+
+function writeSummary(count, changed, commitSha) {
+  const summaryPath = process.env.GITHUB_STEP_SUMMARY;
+  if (!summaryPath) return;
+  const lines = [
+    '\n## Project Nox Novels · Publicação no Catálogo\n\n',
+    `- **Plugins compilados:** \`${count}\`\n`,
+    `- **Catálogo atualizado:** \`${changed ? 'true' : 'false'}\`\n`,
+    `- **Commit em \`novel-extensoes\`:** \`${commitSha || 'NONE'}\`\n`,
+  ];
+  fs.appendFileSync(summaryPath, lines.join(''));
+}
+
 function main() {
   const { count } = assertValidManifest();
 
@@ -117,6 +136,11 @@ function main() {
     console.log(
       `[Publish] No distribution changes detected (${count} plugins); skipping commit/push.`,
     );
+    console.log('CATALOG_CHANGED=false');
+    console.log('CATALOG_COMMIT=NONE');
+    setOutput('catalog_changed', 'false');
+    setOutput('catalog_commit', 'NONE');
+    writeSummary(count, false, 'NONE');
     return;
   }
 
@@ -125,8 +149,9 @@ function main() {
   runGit([
     'commit',
     '-m',
-    `chore(release): publish ${count} LNReader plugins (${sourceSha})`,
+    `Update novel extensions catalog (${count} plugins)\n\nBuilt on commit: ${process.env.GITHUB_SHA || 'local'}`,
   ]);
+  const commitSha = runGit(['rev-parse', 'HEAD']);
 
   if (process.env.PUSH_DIST === 'true') {
     runGit(['push', 'origin', `HEAD:${TARGET_BRANCH}`]);
@@ -136,6 +161,12 @@ function main() {
   } else {
     console.log(`[Publish] Staged ${count} plugins locally (PUSH_DIST!=true).`);
   }
+
+  console.log('CATALOG_CHANGED=true');
+  console.log(`CATALOG_COMMIT=${commitSha}`);
+  setOutput('catalog_changed', 'true');
+  setOutput('catalog_commit', commitSha);
+  writeSummary(count, true, commitSha);
 }
 
 main();

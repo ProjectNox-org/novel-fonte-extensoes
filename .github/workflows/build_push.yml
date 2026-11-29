@@ -58,28 +58,32 @@ jobs:
       - name: Validate built catalog & consistency
         run: python3 .github/scripts/check-consistency.py --validate-catalog
 
-      - name: Publish compiled catalog to ProjectNox-org/novel-extensoes (repo)
+      - name: Verify cross-repo PAT before checkout
+        id: auth_check
         env:
           PUBLISH_TOKEN: ${{ secrets.BOT_PAT || secrets.SYNC_PAT }}
-          DIST_BRANCH: repo
-          PUSH_DIST: 'true'
         run: |
           if [ -z "$PUBLISH_TOKEN" ]; then
-            echo "::error::Missing repository secret BOT_PAT or SYNC_PAT required for cross-repo push to ProjectNox-org/novel-extensoes (deploy keys are disabled on ProjectNox-org)."
+            echo "::error title=Credencial Cross-Repo Ausente::Configure o secret BOT_PAT ou SYNC_PAT em ProjectNox-org/novel-fonte-extensoes -> Settings -> Secrets and variables -> Actions (deploy keys estão desabilitadas na organização ProjectNox-org)."
             exit 1
           fi
 
-          DIST_DIR="$RUNNER_TEMP/novel-extensoes"
-          rm -rf "$DIST_DIR"
+      - name: Checkout novel-extensoes (repo)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ProjectNox-org/novel-extensoes
+          token: ${{ secrets.BOT_PAT || secrets.SYNC_PAT }}
+          ref: repo
+          path: dist-repo
+          persist-credentials: true
 
-          AUTH_B64=$(printf 'x-access-token:%s' "$PUBLISH_TOKEN" | base64 | tr -d '\n')
-          export GIT_CONFIG_COUNT=1
-          export GIT_CONFIG_KEY_0="http.https://github.com/.extraheader"
-          export GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $AUTH_B64"
+      - name: Publish compiled catalog to ProjectNox-org/novel-extensoes (repo)
+        env:
+          DIST_BRANCH: repo
+          PUSH_DIST: 'true'
+        run: |
+          git -C dist-repo config user.name "github-actions[bot]"
+          git -C dist-repo config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
-          git clone --depth 1 --branch repo "https://github.com/ProjectNox-org/novel-extensoes.git" "$DIST_DIR"
-          git -C "$DIST_DIR" config user.name "github-actions[bot]"
-          git -C "$DIST_DIR" config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-
-          export DIST_REPO_DIR="$DIST_DIR"
+          export DIST_REPO_DIR="$PWD/dist-repo"
           node .github/scripts/publish_dist.mjs
