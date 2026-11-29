@@ -10,7 +10,7 @@
 
 <p align="center">
   <img alt="Total de plugins disponíveis" src="https://raw.githubusercontent.com/ProjectNox-org/novel-extensoes/repo/total.svg" />
-  · <strong>Código-fonte TypeScript/JS aberto sob licença MIT</strong> ·
+  · <strong>Trabalho combinado sob AGPL-3.0-only (preservando base MIT upstream)</strong> ·
   <a href="https://github.com/ProjectNox-org/novel-extensoes">Catálogo pronto para o aplicativo</a>
 </p>
 
@@ -91,5 +91,5 @@ Consulte os guias em [`docs/quickstart.md`](docs/quickstart.md), [`docs/docs.md`
 
 ## Créditos e licença
 
-- Código-fonte base e ecossistema de plugins originais por **Rajarshee Chatterjee** e contribuidores do **LNReader** ([`LNReader/lnreader-plugins`](https://github.com/LNReader/lnreader-plugins)), distribuídos sob a **Licença MIT** ([`LICENSE`](LICENSE)).
-- Infraestrutura de automação, sincronização Nox-wins, adaptações e manutenção do ecossistema em português por **Project Nox Contributors & Awerkori**. Consulte [`NOTICE`](NOTICE) para atribuições completas.
+- **Código-fonte base e plugins herdados (`MIT` e `ISC` — direitos dos autores originais):** os plugins e módulos herdados sem autoria do Project Nox pertencem a **Rajarshee Chatterjee** e contribuidores do **LNReader** ([`LNReader/lnreader-plugins`](https://github.com/LNReader/lnreader-plugins)) sob a **Licença MIT** ([`LICENSES/MIT.txt`](LICENSES/MIT.txt)), incluindo trecho `FuzzySearch` sob **Licença ISC** de **Wouter Rutgers** em `plugins/english/relibrary.ts` ([`LICENSES/ISC.txt`](LICENSES/ISC.txt)). O Project Nox não reivindica autoria exclusiva sobre código herdado nem retira permissões MIT/ISC originais desses arquivos.
+- **Contribuições do Project Nox e trabalho combinado (`AGPL-3.0-only`):** as automações (`.github/scripts/`, `.github/workflows/`), políticas, documentação institucional, eventuais modificações/plugins próprios do Project Nox e a distribuição do trabalho combinado seguem a **GNU Affero General Public License v3.0 only** ([`LICENSE`](LICENSE)), compatível unidirecionalmente com MIT/ISC segundo a Free Software Foundation. A expressão SPDX `(AGPL-3.0-only AND MIT AND ISC)` em [`package.json`](package.json) e [`NOTICE`](NOTICE) indica o cumprimento simultâneo dessas licenças conforme a procedência de cada componente.

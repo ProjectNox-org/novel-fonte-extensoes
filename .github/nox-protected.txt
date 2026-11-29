@@ -10,8 +10,10 @@
 
 # Project Nox infrastructure & branding (strict Nox-only)
 .github/
-README.md
+LICENSE
+LICENSES/
 NOTICE
+README.md
 
 # Add Project Nox modified or exclusive plugins below, for example:
 # plugins/portuguese/meuplugin.ts
