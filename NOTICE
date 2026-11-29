@@ -1,46 +1,71 @@
 Project Nox · Extensões de Novels (Código-fonte)
 Copyright (c) 2021 Rajarshee Chatterjee
 Copyright (c) LNReader Contributors
+Copyright (c) 2016, Wouter Rutgers (FuzzySearch em plugins/english/relibrary.ts)
 Copyright (c) 2026 Project Nox Contributors & Awerkori
 
-================================================================================
-1. LICENCIAMENTO E ATRIBUIÇÃO (MIT LICENSE)
-================================================================================
-Este repositório é um fork downstream do projeto oficial LNReader/lnreader-plugins
-e distribui tanto o código-fonte original quanto as contribuições e automações do
-Project Nox em total conformidade com a Licença MIT preservada no arquivo LICENSE.
-
-a) Código Upstream de Terceiros (MIT License):
-   Os plugins originais, geradores multi-fonte, runtime compartilhado, ícones e
-   documentação técnica provenientes de LNReader/lnreader-plugins permanecem sob a
-   Licença MIT e seus respectivos avisos de copyright originais.
-
-b) Contribuições Originais do Project Nox (MIT License):
-   Todas as correções locais, novos plugins exclusivos do Project Nox, scripts de
-   sincronização, validações de consistência, guardas de versão e fluxos de
-   compilação/publicação desenvolvidos nesta organização são igualmente
-   licenciados sob os termos da Licença MIT.
-
-c) Preservação de Créditos e Ausência de Reivindicação Exclusiva:
-   A adaptação downstream não altera, remove ou substitui os avisos de copyright
-   e permissões de Rajarshee Chatterjee nem dos contribuidores do LNReader. O
-   Project Nox não reivindica autoria exclusiva sobre código originalmente criado
-   por terceiros.
+SPDX-License-Identifier: AGPL-3.0-only AND MIT
 
 ================================================================================
-2. SINCRONIZAÇÃO UPSTREAM E GOVERNANÇA DO PROJETO
+1. ESTRUTURA DE LICENCIAMENTO HÍBRIDO E COMBINADO
 ================================================================================
-- Sincronização automatizada a jusante (downstream): atualizações do repositório
-  upstream LNReader/lnreader-plugins (branch master) são incorporadas preservando
-  a licença MIT, históricos Git, créditos originais e correções próprias do
-  Project Nox.
-- Escopo da organização: todas as modificações, pipelines de publicação e artefatos
-  de distribuição são mantidos exclusivamente sob a organização ProjectNox-org.
+Este repositório contém código herdado do projeto upstream LNReader e
+contribuições originais mantidas pelo Project Nox:
+
+a) Código Upstream Herdado de Terceiros (Licença MIT — Expat):
+   Os plugins, templates multi-fonte, runtime compartilhado (src/), scripts de
+   build (scripts/), ícones e documentação provenientes de
+   LNReader/lnreader-plugins permanecem sob a Licença MIT original e os direitos
+   autorais de Rajarshee Chatterjee e dos contribuidores externos do LNReader.
+   O texto integral da Licença MIT original está preservado em LICENSES/MIT.txt.
+   Nenhuma permissão MIT previamente concedida pelos autores originais sobre
+   esses arquivos é revogada ou restringida quando obtidos isoladamente.
+
+b) Componente de Terceiro Incorporado no Upstream (Licença ISC):
+   O utilitário FuzzySearch incorporado em plugins/english/relibrary.ts é
+   derivado de código de Wouter Rutgers (Copyright (c) 2016, Wouter Rutgers)
+   sob a Licença ISC, preservada integralmente em LICENSES/ISC.txt.
+
+c) Contribuições Originais do Project Nox (GNU AGPL-3.0-only):
+   As contribuições originais, automações de sincronização e validação
+   (.github/scripts/, .github/workflows/, políticas de proteção), documentação
+   institucional (README.md, NOTICE) e eventuais novos plugins ou modificações
+   desenvolvidos exclusivamente pelo Project Nox são licenciados sob a GNU
+   Affero General Public License versão 3.0 only (AGPL-3.0-only), disponível
+   integralmente no arquivo LICENSE.
+
+d) Distribuição do Trabalho Combinado (AGPL-3.0-only):
+   Conforme a documentação oficial de compatibilidade da Free Software
+   Foundation (https://www.gnu.org/licenses/license-compatibility.html), as
+   licenças MIT (Expat) e ISC são permissivas e unidirecionalmente compatíveis
+   com a GNU AGPL-3.0-only. O trabalho combinado resultante deste repositório é
+   distribuído sob a GNU AGPL-3.0-only, mantendo-se integralmente preservados
+   todos os avisos de copyright, atribuições e textos originais em
+   LICENSES/MIT.txt e LICENSES/ISC.txt.
+
+e) Preservação de Titularidade e Ausência de Reivindicação Exclusiva:
+   A distribuição do trabalho combinado sob AGPL-3.0-only não transfere ao
+   Project Nox a titularidade dos direitos autorais de Rajarshee Chatterjee,
+   dos contribuidores externos do LNReader ou de terceiros, nem reivindica
+   autoria exclusiva sobre código herdado.
 
 ================================================================================
-3. IDENTIDADE E MARCAS
+2. SINCRONIZAÇÃO UPSTREAM E PRESERVAÇÃO LEGAL
 ================================================================================
-Os nomes "Project Nox", "Awerkori" e os respectivos emblemas identificam os
-mantenedores e o catálogo oficial mantido em ProjectNox-org. A Licença MIT
-aplica-se estritamente ao software e não concede permissão implícita de endosso
-ou afiliação institucional com os fornecedores de conteúdo ou autores externos.
+- Sincronização a jusante (downstream): atualizações de LNReader/lnreader-plugins
+  (branch master) são incorporadas mantendo intactos os copyrights originais e
+  o histórico Git do projeto upstream.
+- Proteção contra sobrescrita: LICENSE, LICENSES/, NOTICE e README.md são
+  protegidos pelas regras em .github/nox-protected.txt e nunca são
+  sobrescritos automaticamente pelas sincronizações upstream.
+
+================================================================================
+3. CLÁUSULAS AGPLv3 DE REDE E IDENTIDADE (SEÇÕES 13 E 7(e))
+================================================================================
+- Interação Remota de Rede (AGPLv3 Seção 13): qualquer operador que executar
+  versão modificada do trabalho coberto pela AGPL-3.0-only acessível por rede a
+  usuários deve disponibilizar gratuitamente o Código-Fonte Correspondente.
+- Proteção de Marca e Identidade (AGPLv3 Seção 7(e)): a licença de software não
+  concede direito de uso dos nomes "Project Nox", "Awerkori", "LNReader" ou
+  marcas de terceiros para insinuar endosso oficial. O software é fornecido sem
+  garantias e sem afiliação com sites externos.

@@ -27,7 +27,7 @@
     "prepare": "husky"
   },
   "author": "LNReader",
-  "license": "MIT",
+  "license": "(AGPL-3.0-only AND MIT)",
   "dependencies": {
     "@fontsource/geist-mono": "^5.2.7",
     "@fontsource/geist-sans": "^5.2.5",

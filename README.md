@@ -10,7 +10,7 @@
 
 <p align="center">
   <img alt="Total de plugins disponíveis" src="https://raw.githubusercontent.com/ProjectNox-org/novel-extensoes/repo/total.svg" />
-  · <strong>Código-fonte TypeScript/JS aberto sob licença MIT</strong> ·
+  · <strong>Trabalho combinado sob AGPL-3.0-only (preservando base MIT upstream)</strong> ·
   <a href="https://github.com/ProjectNox-org/novel-extensoes">Catálogo pronto para o aplicativo</a>
 </p>
 
@@ -91,5 +91,5 @@ Consulte os guias em [`docs/quickstart.md`](docs/quickstart.md), [`docs/docs.md`
 
 ## Créditos e licença
 
-- Código-fonte base e ecossistema de plugins originais por **Rajarshee Chatterjee** e contribuidores do **LNReader** ([`LNReader/lnreader-plugins`](https://github.com/LNReader/lnreader-plugins)), distribuídos sob a **Licença MIT** ([`LICENSE`](LICENSE)).
-- Infraestrutura de automação, sincronização Nox-wins, adaptações e manutenção do ecossistema em português por **Project Nox Contributors & Awerkori**. Consulte [`NOTICE`](NOTICE) para atribuições completas.
+- **Código-fonte base e plugins herdados (`MIT` / `ISC`):** criados e mantidos originalmente por **Rajarshee Chatterjee** e contribuidores do **LNReader** ([`LNReader/lnreader-plugins`](https://github.com/LNReader/lnreader-plugins)) sob a **Licença MIT** ([`LICENSES/MIT.txt`](LICENSES/MIT.txt)), incluindo trecho de busca sob **Licença ISC** de **Wouter Rutgers** em `plugins/english/relibrary.ts` ([`LICENSES/ISC.txt`](LICENSES/ISC.txt)). O Project Nox não reivindica autoria exclusiva sobre código herdado nem retira permissões MIT originais desses arquivos.
+- **Contribuições do Project Nox e trabalho combinado (`AGPL-3.0-only`):** a infraestrutura de automação, scripts, workflows, documentação institucional e o trabalho combinado deste repositório são distribuídos sob a **GNU Affero General Public License v3.0 only** ([`LICENSE`](LICENSE)), em compatibilidade unidirecional com MIT/ISC conforme a Free Software Foundation. Consulte [`NOTICE`](NOTICE) para o inventário legal completo.
