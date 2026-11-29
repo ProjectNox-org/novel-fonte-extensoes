@@ -1,0 +1,18 @@
+# Project Nox — Protected Paths & Extensions (novel-fonte-extensoes)
+#
+# Rules:
+# - Paths under `.github/` and project identity docs (`README.md`, `NOTICE`)
+#   are exclusively owned by Project Nox and are NEVER overwritten from upstream.
+# - Any plugin path (`plugins/<lang>/<name>.ts`) or multisrc directory
+#   (`plugins/multisrc/<theme>`) listed here has its local fixes preserved across
+#   upstream merges (3-way merge when compatible, Nox-wins + conflict isolation on clash).
+# - Lines starting with `#` and blank lines are ignored.
+
+# Project Nox infrastructure & branding (strict Nox-only)
+.github/
+README.md
+NOTICE
+
+# Add Project Nox modified or exclusive plugins below, for example:
+# plugins/portuguese/meuplugin.ts
+# plugins/multisrc/lightnovelwp

@@ -1,70 +1,95 @@
-# LNReader Plugins
-
-<p>
-<img alt="Total number of available plugins" src="https://raw.githubusercontent.com/LNReader/lnreader-plugins/plugins/v3.0.0/total.svg">
-<img alt="Open plugin requests" src="https://img.shields.io/github/issues/lnreader/lnreader-plugins/plugin%20request?color=success&label=plugin%20requests">
-<img alt="Open bug reports" src="https://img.shields.io/github/issues/lnreader/lnreader-plugins/bug?color=red&label=bugs">
+<p align="center">
+  <img src="https://raw.githubusercontent.com/ProjectNox-org/.github/main/assets/brand/nox-emblem.webp" alt="Emblema oficial do Project Nox" width="96" />
 </p>
 
-Community-driven plugin repository for [LNReader](https://github.com/LNReader/lnreader). This repository hosts plugins and manages related issues and requests.
+<h1 align="center">Project Nox · Extensões de Novels (Código-fonte)</h1>
 
-## Quick Start
+<p align="center">
+  Repositório-fonte oficial de plugins de novels do <strong>Project Nox</strong> para <strong>LNReader</strong> e aplicativos compatíveis, baseado no upstream <a href="https://github.com/LNReader/lnreader-plugins">LNReader/lnreader-plugins</a>.
+</p>
 
-**Prerequisites:** Node.js >= 22
+<p align="center">
+  <img alt="Total de plugins disponíveis" src="https://raw.githubusercontent.com/ProjectNox-org/novel-extensoes/repo/total.svg" />
+  · <strong>Código-fonte TypeScript/JS aberto sob licença MIT</strong> ·
+  <a href="https://github.com/ProjectNox-org/novel-extensoes">Catálogo pronto para o aplicativo</a>
+</p>
+
+## Sobre este repositório
+
+Este é o repositório de **desenvolvimento e código-fonte** das extensões de novels do Project Nox. Os arquivos aqui são escritos em TypeScript/JavaScript e compilados automaticamente pela nossa infraestrutura de CI para o repositório de distribuição [**`ProjectNox-org/novel-extensoes`**](https://github.com/ProjectNox-org/novel-extensoes).
+
+Se você deseja apenas adicionar o catálogo de novels no **LNReader** do seu dispositivo, utilize o repositório de distribuição:
+
+```text
+https://raw.githubusercontent.com/ProjectNox-org/novel-extensoes/repo/.dist/plugins.min.json
+```
+
+## Arquitetura do ecossistema Project Nox
+
+| Ecossistema | Código-fonte | Distribuição (Catálogo) |
+|---|---|---|
+| **Novels (LNReader)** | [`novel-fonte-extensoes`](https://github.com/ProjectNox-org/novel-fonte-extensoes) | [`novel-extensoes`](https://github.com/ProjectNox-org/novel-extensoes) |
+| **Mangás (Mihon/Tachiyomi)** | [`manga-fonte-extensoes`](https://github.com/ProjectNox-org/manga-fonte-extensoes) | [`manga-extensoes`](https://github.com/ProjectNox-org/manga-extensoes) |
+| **Animes (Aniyomi/Anikku)** | [`anime-fonte-extensoes`](https://github.com/ProjectNox-org/anime-fonte-extensoes) | [`anime-extensoes`](https://github.com/ProjectNox-org/anime-extensoes) |
+
+## Estrutura do projeto
+
+| Caminho | Finalidade |
+|---|---|
+| `plugins/<idioma>/` | Plugins individuais escritos em TypeScript (`*.ts`). |
+| `plugins/multisrc/<tema>/` | Geradores e templates multi-fonte (`sources.json`, `template.ts`, `generator.js`). |
+| `public/static/` | Ícones e ativos estáticos publicados com o catálogo compilado. |
+| `src/` e `scripts/` | Runtime compartilhado, tipos do LNReader, compilador e gerador de manifestos. |
+| `docs/` | Guias técnicos originais de criação e teste de plugins (`quickstart.md`, `docs.md`, `testing.md`). |
+| `.github/` | Workflows (`sync_upstream.yml`, `build_push.yml`), scripts Nox-wins, guardas de consistência e `nox-protected.txt`. |
+
+## Sincronização automática (Nox-wins) e publicação
+
+O workflow [`sync_upstream.yml`](.github/workflows/sync_upstream.yml) monitora o repositório upstream **`LNReader/lnreader-plugins`** (branch `master`) a cada 15 minutos e em execuções manuais:
+
+1. **Atualização automática:** plugins não modificados pelo Project Nox recebem melhorias e novas fontes do upstream automaticamente.
+2. **Proteção de correções Nox:** plugins listados em [`.github/nox-protected.txt`](.github/nox-protected.txt) ou modificados localmente passam por merge 3-vias seguro; em conflitos, a versão do Project Nox prevalece e o conflito é isolado em [`.github/sync-conflicts.json`](.github/sync-conflicts.json) sem interromper o restante do catálogo.
+3. **Proteção anti-downgrade:** alterações que reduziriam a versão SemVer de qualquer plugin são bloqueadas automaticamente sem inflação artificial de versões.
+4. **Compilação e entrega contínua:** o workflow [`build_push.yml`](.github/workflows/build_push.yml) gera plugins multisrc, compila via TypeScript, valida todos os manifestos/ativos e publica na branch `repo` de `ProjectNox-org/novel-extensoes` somente quando houver mudanças reais.
+
+## Desenvolvimento e compilação local
+
+### Pré-requisitos
+
+- **Node.js 22+** (CI executa em Node.js **24**)
+- **Python 3.12+** (para scripts de verificação e sincronização em `.github/scripts/`)
+
+```bash
+# Clonar o repositório
+git clone https://github.com/ProjectNox-org/novel-fonte-extensoes.git
+cd novel-fonte-extensoes
+
+# Instalar dependências de produção exatamente como no CI
+npm ci --omit=dev --ignore-scripts
+
+# Compilar todos os plugins e gerar manifestos apontando para novel-extensoes
+USER_CONTENT_BASE="https://raw.githubusercontent.com/ProjectNox-org/novel-extensoes/repo" \
+BRANCH="repo" \
+npm run build:full
+node ./scripts/copy-legacy-plugin-path.js
+
+# Validar consistência de catálogo e metadados de sincronização
+python3 .github/scripts/check-consistency.py --validate-catalog
+
+# Executar suíte automatizada de testes de sincronização
+python3 .github/scripts/test_sync_upstream.py
+```
+
+Para testar plugins interativamente no navegador durante o desenvolvimento completo:
 
 ```bash
 npm install
 npm run dev:start
 ```
 
-## Documentation
+Consulte os guias em [`docs/quickstart.md`](docs/quickstart.md), [`docs/docs.md`](docs/docs.md) e [`CODING_STANDARDS.md`](CODING_STANDARDS.md).
 
-- **[Quick Start Guide](./docs/quickstart.md)** - Create your first plugin
-- **[Plugin Development](./docs/docs.md)** - Complete API reference
-- **[Testing Guide](./docs/website-tutorial.md)** - Test plugins using the web interface
-- **[Live Check](./docs/testing.md)** - Required `npm run check:plugin` check before opening a PR
-- **[Komga Plugin](./docs/komga-plugin.md)** - Self-hosted server integration
+## Créditos e licença
 
-## Testing Methods
-
-### Web Interface
-
-```bash
-npm run dev:start
-```
-
-Open [localhost:3000](http://localhost:3000) to test plugins interactively. See the [testing guide](./docs/website-tutorial.md) for details.
-
-The issue-report panel uses `VITE_ISSUE_INDEX_URL` when set. Add it to `.env.local` to use another index URL:
-
-```env
-VITE_ISSUE_INDEX_URL=https://example.com/issue-index.min.json
-```
-
-If unset, the playground uses `https://raw.githubusercontent.com/LNReader/lnreader-plugins/issue-index/issue-index.min.json`.
-
-Request or validation failures show an error with a Retry action. The playground does not use a bundled local snapshot.
-
-### Mobile App
-
-**From GitHub (Automated):**
-
-Push your changes to the `master` branch. The [GitHub Action](./.github/workflows/publish-plugins.yml) automatically builds and publishes plugins to the `plugins` branch.
-
-Add your repository URL to the app:
-
-```
-https://raw.githubusercontent.com/<username>/<repo>/plugins/<tag>/.dist/plugins.min.json
-```
-
-**From Localhost:**
-
-```bash
-npm run serve:dev
-```
-
-Add `http://10.0.2.2/.dist/plugins.min.json` (Android emulator) to the app. Requires `.env` configuration (see `.env.template`).
-
-## Disclaimer
-
-The developers are not affiliated with any content providers. If you are a non-aggregator website owner, you may request plugin removal via [Discord](https://discord.gg/QdcWN4MD63) or by [creating an issue](https://github.com/LNReader/lnreader-plugins/issues/new). Removed sites are added to the [blacklist](BLACKLIST.json).
+- Código-fonte base e ecossistema de plugins originais por **Rajarshee Chatterjee** e contribuidores do **LNReader** ([`LNReader/lnreader-plugins`](https://github.com/LNReader/lnreader-plugins)), distribuídos sob a **Licença MIT** ([`LICENSE`](LICENSE)).
+- Infraestrutura de automação, sincronização Nox-wins, adaptações e manutenção do ecossistema em português por **Project Nox Contributors & Awerkori**. Consulte [`NOTICE`](NOTICE) para atribuições completas.

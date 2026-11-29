@@ -1,0 +1,46 @@
+Project Nox · Extensões de Novels (Código-fonte)
+Copyright (c) 2021 Rajarshee Chatterjee
+Copyright (c) LNReader Contributors
+Copyright (c) 2026 Project Nox Contributors & Awerkori
+
+================================================================================
+1. LICENCIAMENTO E ATRIBUIÇÃO (MIT LICENSE)
+================================================================================
+Este repositório é um fork downstream do projeto oficial LNReader/lnreader-plugins
+e distribui tanto o código-fonte original quanto as contribuições e automações do
+Project Nox em total conformidade com a Licença MIT preservada no arquivo LICENSE.
+
+a) Código Upstream de Terceiros (MIT License):
+   Os plugins originais, geradores multi-fonte, runtime compartilhado, ícones e
+   documentação técnica provenientes de LNReader/lnreader-plugins permanecem sob a
+   Licença MIT e seus respectivos avisos de copyright originais.
+
+b) Contribuições Originais do Project Nox (MIT License):
+   Todas as correções locais, novos plugins exclusivos do Project Nox, scripts de
+   sincronização, validações de consistência, guardas de versão e fluxos de
+   compilação/publicação desenvolvidos nesta organização são igualmente
+   licenciados sob os termos da Licença MIT.
+
+c) Preservação de Créditos e Ausência de Reivindicação Exclusiva:
+   A adaptação downstream não altera, remove ou substitui os avisos de copyright
+   e permissões de Rajarshee Chatterjee nem dos contribuidores do LNReader. O
+   Project Nox não reivindica autoria exclusiva sobre código originalmente criado
+   por terceiros.
+
+================================================================================
+2. SINCRONIZAÇÃO UPSTREAM E GOVERNANÇA DO PROJETO
+================================================================================
+- Sincronização automatizada a jusante (downstream): atualizações do repositório
+  upstream LNReader/lnreader-plugins (branch master) são incorporadas preservando
+  a licença MIT, históricos Git, créditos originais e correções próprias do
+  Project Nox.
+- Escopo da organização: todas as modificações, pipelines de publicação e artefatos
+  de distribuição são mantidos exclusivamente sob a organização ProjectNox-org.
+
+================================================================================
+3. IDENTIDADE E MARCAS
+================================================================================
+Os nomes "Project Nox", "Awerkori" e os respectivos emblemas identificam os
+mantenedores e o catálogo oficial mantido em ProjectNox-org. A Licença MIT
+aplica-se estritamente ao software e não concede permissão implícita de endosso
+ou afiliação institucional com os fornecedores de conteúdo ou autores externos.

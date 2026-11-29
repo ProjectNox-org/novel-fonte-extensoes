@@ -19,3 +19,6 @@ broken-sites-report.json
 .agents/
 .claude/
 .cursor/
+__pycache__/
+*.pyc
+
