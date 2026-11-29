@@ -55,8 +55,12 @@ jobs:
           npm run build:full
           node ./scripts/copy-legacy-plugin-path.js
 
-      - name: Validate built catalog & consistency
-        run: python3 .github/scripts/check-consistency.py --validate-catalog
+      - name: Validate built catalog & Protobuf parity tests
+        run: |
+          python3 -m venv "$RUNNER_TEMP/nox-publish-venv"
+          "$RUNNER_TEMP/nox-publish-venv/bin/python" -m pip install -q --require-hashes --only-binary=:all: --requirement .github/scripts/requirements-publish.txt
+          "$RUNNER_TEMP/nox-publish-venv/bin/python" .github/scripts/test_publish_protobuf.py
+          python3 .github/scripts/check-consistency.py --validate-catalog
 
       - name: Check optional cross-repo PAT availability
         id: auth_check
@@ -86,6 +90,7 @@ jobs:
           DIST_BRANCH: repo
           PUSH_DIST: 'true'
           SOURCE_SHA: ${{ github.sha }}
+          NOX_PUBLISH_PYTHON: ${{ runner.temp }}/nox-publish-venv/bin/python
         run: |
           git -C dist-repo config user.name "github-actions[bot]"
           git -C dist-repo config user.email "41898282+github-actions[bot]@users.noreply.github.com"

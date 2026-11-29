@@ -1,0 +1,49 @@
+// Project Nox · LNReader JavaScript Plugin Catalog Schema (v1)
+// Binary catalog distributed gzip-compressed as `index.pb` alongside legacy JSON manifests.
+syntax = "proto3";
+
+package projectnox.novels.catalog.v1;
+
+// Top-level repository catalog container.
+message NovelIndex {
+  // Human-readable catalog name (e.g. "Project Nox · Extensões de Novels").
+  string name = 1;
+  // Short institutional badge label (e.g. "Nox Novels").
+  string short_name = 2;
+  // Official distribution/catalog website.
+  string website = 3;
+  // Explicit schema version identifier for forward compatibility ("1.0.0").
+  string schema_version = 4;
+  // Full Git commit SHA from ProjectNox-org/novel-fonte-extensoes used to compile this snapshot.
+  string source_commit = 5;
+  // Total number of plugins in `plugins` (must match `plugins.length`).
+  uint32 plugin_count = 6;
+  // Reserved tag range for future catalog-level metadata without breaking v1 decoders.
+  reserved 7 to 9;
+  // Ordered list of compiled LNReader JavaScript plugins.
+  repeated NovelPlugin plugins = 10;
+}
+
+// Compiled LNReader JavaScript plugin entry mirroring validated JSON manifest fields.
+message NovelPlugin {
+  // Stable unique plugin identifier (e.g. "animecenterbr", "centralnovel").
+  string id = 1;
+  // Display name of the novel source.
+  string name = 2;
+  // Semantic version string preserved verbatim from source (e.g. "1.0.1").
+  string version = 3;
+  // Localized display language label matching plugins(.min).json (e.g. "Português").
+  string lang = 4;
+  // Base website URL (or self-hosted placeholder such as "url" for Komga).
+  string site = 5;
+  // Compiled JavaScript plugin URL (`.js/src/plugins/...`).
+  string script_url = 6;
+  // Plugin icon asset URL (`public/static/...`).
+  string icon_url = 7;
+  // Optional companion custom JavaScript URL (present only when defined on the plugin).
+  optional string custom_js_url = 8;
+  // Optional companion custom CSS URL (present only when defined on the plugin).
+  optional string custom_css_url = 9;
+  // Reserved tag range for future optional LNReader metadata fields.
+  reserved 10 to 15;
+}

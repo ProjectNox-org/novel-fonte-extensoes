@@ -185,6 +185,17 @@ def validate_repo(repo_root: Path, *, require_catalog: bool = False) -> int:
 
     if require_catalog or (repo_root / ".dist" / "plugins.min.json").is_file():
         errors.extend(validate_built_catalog(repo_root))
+        pb_file = repo_root / "index.pb"
+        if pb_file.is_file():
+            try:
+                import publish_protobuf as pp
+
+                min_entries = load_json_file(repo_root / ".dist" / "plugins.min.json", [])
+                repo_cfg = load_json_file(repo_root / "repo.json", {})
+                meta = repo_cfg.get("meta") if isinstance(repo_cfg, dict) else None
+                pp.verify_protobuf_parity(pb_bytes=pb_file.read_bytes(), json_entries=min_entries, meta=meta, asset_root=repo_root)
+            except Exception as exc:
+                errors.append(f"Protobuf parity check failed: {exc}")
 
     if errors:
         for err in errors:

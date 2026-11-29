@@ -74,8 +74,9 @@ node ./scripts/copy-legacy-plugin-path.js
 # 3. Valida integridade dos manifestos, URLs, ícones e estado de sincronização (apenas validação local)
 python3 .github/scripts/check-consistency.py --validate-catalog
 
-# 4. Executa a suíte de testes unitários e de simulação da sincronização upstream
+# 4. Executa os testes da sincronização upstream e de paridade Protobuf/JSON
 python3 .github/scripts/test_sync_upstream.py
+python3 .github/scripts/test_publish_protobuf.py
 ```
 
 Para desenvolvimento interativo de plugins com a interface web local (`localhost:3000`), lint e formatação:
@@ -97,7 +98,7 @@ LNReader/lnreader-plugins (master) → ProjectNox-org/novel-fonte-extensoes (mai
 
 1. **Detecção periódica e proteção Nox-wins (`.github/workflows/sync_upstream.yml`):** um cron watchdog a cada 15 minutos (`*/15 * * * *`) combinado a pulso adaptativo de 5 minutos (`pulse_guard.py`) monitora `LNReader/lnreader-plugins`. Plugins não modificados recebem melhorias automaticamente; plugins modificados ou listados em [`.github/nox-protected.txt`](.github/nox-protected.txt) passam por merge 3-vias preservando correções do Project Nox.
 2. **Isolamento de conflitos e anti-downgrade:** conflitos de merge ou falhas de compilação são isolados por unidade em [`.github/sync-conflicts.json`](.github/sync-conflicts.json) sem bloquear os demais plugins, e qualquer redução de versão SemVer é bloqueada sem inflação artificial de versões.
-3. **Compilação e publicação contínua (`.github/workflows/build_push.yml`, `.github/scripts/publish_dist.mjs` e `.github/workflows/publish_from_source.yml` no catálogo):** enquanto a branch `main` concentra o código-fonte TypeScript, a branch `repo` de `novel-extensoes` recebe periodicamente os artefatos compilados (`.dist/`, `.js/`, `public/static/`, `repo.json` e `total.svg`) sempre que houver novo commit na `main`, respeitando os intervalos automáticos dos runners sem promessa de propagação instantânea.
+3. **Compilação e publicação contínua (`.github/workflows/build_push.yml`, `.github/scripts/publish_dist.mjs`, `.github/scripts/publish_protobuf.py` e `.github/workflows/publish_from_source.yml` no catálogo):** enquanto a branch `main` concentra o código-fonte TypeScript e o schema [`novel_index.proto`](.github/scripts/novel_index.proto), a branch `repo` de `novel-extensoes` recebe atomicamente `index.pb` (Protobuf `projectnox.novels.catalog.v1`) em paridade estrita com `.dist/plugins.min.json` / `.dist/plugins.json`, além dos módulos `.js/`, `public/static/`, `repo.json` e `total.svg`, sempre que houver novo commit na `main`, respeitando os intervalos automáticos dos runners sem promessa de propagação instantânea.
 
 ## Como contribuir
 

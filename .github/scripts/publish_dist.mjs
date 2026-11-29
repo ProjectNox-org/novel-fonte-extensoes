@@ -16,6 +16,7 @@ const SRC_ROOT = process.cwd();
 const EXPECTED_RAW_PREFIX =
   'https://raw.githubusercontent.com/ProjectNox-org/novel-extensoes/repo/';
 const TARGET_BRANCH = process.env.DIST_BRANCH || 'repo';
+const PUBLISH_PYTHON = process.env.NOX_PUBLISH_PYTHON || 'python3';
 
 if (!DIST_REPO_DIR) {
   console.error('Missing DIST_REPO_DIR environment variable.');
@@ -43,9 +44,9 @@ function assertValidManifest() {
   if (!Array.isArray(entries) || entries.length === 0) {
     throw new Error('plugins.min.json must contain a non-empty array.');
   }
-  if (!Array.isArray(fullEntries) || fullEntries.length !== entries.length) {
+  if (JSON.stringify(entries) !== JSON.stringify(fullEntries)) {
     throw new Error(
-      `Manifest count mismatch: min=${entries.length} vs full=${fullEntries.length}`,
+      `Manifest mismatch between plugins.min.json (len=${entries.length}) and plugins.json (len=${fullEntries.length}).`,
     );
   }
 
@@ -87,12 +88,14 @@ function setOutput(name, value) {
   }
 }
 
-function writeSummary(count, changed, commitSha) {
+function writeSummary(count, changed, commitSha, sourceCommit) {
   const summaryPath = process.env.GITHUB_STEP_SUMMARY;
   if (!summaryPath) return;
   const lines = [
     '\n## Project Nox Novels · Publicação no Catálogo\n\n',
     `- **Plugins compilados:** \`${count}\`\n`,
+    `- **Commit-fonte:** \`${sourceCommit || 'local'}\`\n`,
+    `- **Formatos publicados em paridade:** \`index.pb\` (Protobuf v1), \`.dist/plugins.min.json\`, \`.dist/plugins.json\`\n`,
     `- **Catálogo atualizado:** \`${changed ? 'true' : 'false'}\`\n`,
     `- **Commit em \`novel-extensoes\`:** \`${commitSha || 'NONE'}\`\n`,
   ];
@@ -114,7 +117,6 @@ function main() {
     path.join(DIST_REPO_DIR, 'total.svg'),
   );
 
-  // Also ensure repo.json reflects live plugin count and source commit while preserving existing structure.
   const repoJsonPath = path.join(DIST_REPO_DIR, 'repo.json');
   const repoMeta = fs.existsSync(repoJsonPath)
     ? JSON.parse(fs.readFileSync(repoJsonPath, 'utf8'))
@@ -124,29 +126,71 @@ function main() {
     process.env.GITHUB_SHA ||
     repoMeta.meta?.sourceCommit ||
     null;
+
   const updatedMeta = {
-    ...repoMeta,
     meta: {
       ...(repoMeta.meta || {}),
       name: 'Project Nox · Extensões de Novels',
+      shortName: 'Nox Novels',
       website: 'https://projectnox-org.github.io',
       catalogUrl: `${EXPECTED_RAW_PREFIX}.dist/plugins.min.json`,
+      protobufUrl: `${EXPECTED_RAW_PREFIX}index.pb`,
+      protobufSchema: 'projectnox.novels.catalog.v1',
+      schemaVersion: '1.0.0',
       pluginCount: count,
       ...(sourceCommit ? { sourceCommit } : {}),
+    },
+    catalogs: {
+      protobuf: {
+        url: `${EXPECTED_RAW_PREFIX}index.pb`,
+        format: 'gzip+protobuf',
+        schema: 'projectnox.novels.catalog.v1',
+        version: '1.0.0',
+        primary: true,
+      },
+      jsonMin: {
+        url: `${EXPECTED_RAW_PREFIX}.dist/plugins.min.json`,
+        format: 'json',
+        legacy: true,
+      },
+      json: {
+        url: `${EXPECTED_RAW_PREFIX}.dist/plugins.json`,
+        format: 'json',
+        legacy: true,
+      },
     },
   };
   fs.writeFileSync(repoJsonPath, JSON.stringify(updatedMeta, null, 2) + '\n');
 
+  // Generate & fail-closed verify index.pb directly against the staged JSON and assets.
+  const pbScript = path.join(SRC_ROOT, '.github', 'scripts', 'publish_protobuf.py');
+  const pbArgs = [
+    pbScript,
+    '--dist-dir',
+    DIST_REPO_DIR,
+    '--src-dir',
+    DIST_REPO_DIR,
+  ];
+  if (sourceCommit) {
+    pbArgs.push('--source-commit', sourceCommit);
+  }
+  execFileSync(PUBLISH_PYTHON, pbArgs, { stdio: 'inherit' });
+  execFileSync(
+    PUBLISH_PYTHON,
+    [pbScript, '--dist-dir', DIST_REPO_DIR, '--verify-only', ...(sourceCommit ? ['--source-commit', sourceCommit] : [])],
+    { stdio: 'inherit' },
+  );
+
   const status = runGit(['status', '--porcelain']);
   if (!status) {
     console.log(
-      `[Publish] No distribution changes detected (${count} plugins); skipping commit/push.`,
+      `[Publish] No distribution changes detected (${count} plugins, Protobuf + JSON matched); skipping commit/push.`,
     );
     console.log('CATALOG_CHANGED=false');
     console.log('CATALOG_COMMIT=NONE');
     setOutput('catalog_changed', 'false');
     setOutput('catalog_commit', 'NONE');
-    writeSummary(count, false, 'NONE');
+    writeSummary(count, false, 'NONE', sourceCommit);
     return;
   }
 
@@ -155,24 +199,24 @@ function main() {
   runGit([
     'commit',
     '-m',
-    `Update novel extensions catalog (${count} plugins)\n\nBuilt on commit: ${sourceCommit || 'local'}`,
+    `Update novel extensions catalog (${count} plugins, Protobuf + JSON)\n\nBuilt on commit: ${sourceCommit || 'local'}`,
   ]);
   const commitSha = runGit(['rev-parse', 'HEAD']);
 
   if (process.env.PUSH_DIST === 'true') {
     runGit(['push', 'origin', `HEAD:${TARGET_BRANCH}`]);
     console.log(
-      `[Publish] Pushed ${count} plugins to ${TARGET_BRANCH} from ${sourceRef}.`,
+      `[Publish] Pushed ${count} plugins (index.pb + JSON) to ${TARGET_BRANCH} from ${sourceRef}.`,
     );
   } else {
-    console.log(`[Publish] Staged ${count} plugins locally (PUSH_DIST!=true).`);
+    console.log(`[Publish] Staged ${count} plugins (index.pb + JSON) locally (PUSH_DIST!=true).`);
   }
 
   console.log('CATALOG_CHANGED=true');
   console.log(`CATALOG_COMMIT=${commitSha}`);
   setOutput('catalog_changed', 'true');
   setOutput('catalog_commit', commitSha);
-  writeSummary(count, true, commitSha);
+  writeSummary(count, true, commitSha, sourceCommit);
 }
 
 main();
