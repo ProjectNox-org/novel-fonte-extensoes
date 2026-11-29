@@ -47,11 +47,6 @@ jobs:
         with:
           node-version: '24'
 
-      - name: Setup Python
-        uses: actions/setup-python@a26af69be951a213d495a4c3e4e022e16d87065 # v5
-        with:
-          python-version: '3.12'
-
       - name: Install production dependencies
         run: npm ci --omit=dev --ignore-scripts
 
