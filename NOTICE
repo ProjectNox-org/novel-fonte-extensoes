@@ -4,7 +4,11 @@ Copyright (c) LNReader Contributors
 Copyright (c) 2016, Wouter Rutgers (FuzzySearch em plugins/english/relibrary.ts)
 Copyright (c) 2026 Project Nox Contributors & Awerkori
 
-SPDX-License-Identifier: AGPL-3.0-only AND MIT
+SPDX-License-Identifier: (AGPL-3.0-only AND MIT AND ISC)
+Nota SPDX: o operador conjuntivo `AND` reflete a coexistência de termos por
+escopo de autoria no conjunto distribuído — `AGPL-3.0-only` para contribuições
+originais do Project Nox e o trabalho combinado; `MIT` para arquivos originais
+herdados do LNReader; `ISC` para FuzzySearch em `plugins/english/relibrary.ts`.
 
 ================================================================================
 1. ESTRUTURA DE LICENCIAMENTO HÍBRIDO E COMBINADO
