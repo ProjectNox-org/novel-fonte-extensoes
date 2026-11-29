@@ -1,7 +1,7 @@
 {
-  "upstream_repo": "LNReader/lnreader-plugins",
-  "upstream_branch": "master",
-  "last_synced_upstream": "9be1056ce95d86eb67726e4ed9cdaf34425afee1",
   "deferred_conflicts": {},
-  "protected_sync_status": {}
+  "last_synced_upstream": "9be1056ce95d86eb67726e4ed9cdaf34425afee1",
+  "protected_sync_status": {},
+  "upstream_branch": "master",
+  "upstream_repo": "LNReader/lnreader-plugins"
 }
