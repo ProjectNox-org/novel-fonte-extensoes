@@ -175,13 +175,34 @@ jobs:
         if: steps.sync.outputs.synced == 'true' && steps.auth_probe.outputs.has_pat != 'true'
         run: gh workflow run build_push.yml --ref main
 
-      - name: Trigger next check (adaptive cloud pulse)
+      - name: Log sync & lag diagnostics
+        if: always() && steps.guard.conclusion == 'success' && steps.guard.outputs.should_run_sync == 'true'
+        run: |
+          python3 - <<'PY'
+          import json, subprocess, datetime as dt
+          from pathlib import Path
+          state = json.loads(Path(".github/sync-state.json").read_text())
+          conflicts = json.loads(Path(".github/sync-conflicts.json").read_text())
+          last_sha = state.get("last_synced_upstream", "")
+          up_sha = subprocess.run(["git", "rev-parse", "refs/remotes/upstream/master"], capture_output=True, text=True).stdout.strip()
+          pending = subprocess.run(["git", "rev-list", "--count", f"{last_sha}..{up_sha}"], capture_output=True, text=True).stdout.strip() if last_sha and up_sha else "?"
+          up_ts = subprocess.run(["git", "show", "-s", "--format=%cI", up_sha], capture_output=True, text=True).stdout.strip() if up_sha else ""
+          lag_min = 0.0
+          if up_ts and last_sha != up_sha:
+              lag_min = round((dt.datetime.now(dt.timezone.utc) - dt.datetime.fromisoformat(up_ts.replace("Z", "+00:00"))).total_seconds() / 60, 1)
+          print(f"DIAG_LAST_SYNCED={last_sha[:12]}")
+          print(f"DIAG_UPSTREAM_HEAD={up_sha[:12]}")
+          print(f"DIAG_PENDING_COMMITS={pending}")
+          print(f"DIAG_UPSTREAM_LAG_MIN={lag_min}")
+          print(f"DIAG_ISOLATED_CONFLICTS={len(conflicts)}")
+          PY
+
+      - name: Trigger next check (continuous self-healing heartbeat)
         if: always() && !cancelled() && steps.guard.conclusion == 'success' && steps.guard.outputs.should_run_sync == 'true' && (steps.sync.conclusion == 'success' || steps.sync.conclusion == 'skipped')
-        continue-on-error: true
         env:
           GITHUB_EVENT_NAME: ${{ github.event_name }}
           TRIGGER_SOURCE: ${{ github.event.inputs.trigger_source || 'manual' }}
           CURRENT_RUN_ID: ${{ github.run_id }}
           HAS_CHANGES: ${{ steps.check_upstream.outputs.has_changes || 'false' }}
           SHOULD_PULSE: ${{ steps.sync.outputs.should_pulse || 'false' }}
-        run: python3 .github/scripts/pulse_guard.py --defer-transient pulse-dispatch --sleep-seconds 300 --only-on-changes
+        run: python3 .github/scripts/pulse_guard.py --defer-transient pulse-dispatch --sleep-seconds 120 --idle-sleep-seconds 840

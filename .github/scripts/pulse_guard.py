@@ -182,7 +182,7 @@ def cmd_watchdog_check(args: argparse.Namespace) -> int:
     current_run_id = os.environ.get("CURRENT_RUN_ID", os.environ.get("GITHUB_RUN_ID", "0"))
     pulse_mode = determine_pulse_mode(event_name, trigger_source)
 
-    if pulse_mode != "watchdog":
+    if pulse_mode not in {"watchdog", "heartbeat"}:
         set_github_output("should_run_sync", "true")
         set_github_output("pulse_mode", pulse_mode)
         set_github_output("watchdog_restart", "false")
@@ -244,21 +244,23 @@ def cmd_pulse_dispatch(args: argparse.Namespace) -> int:
     current_run_id = os.environ.get("CURRENT_RUN_ID", os.environ.get("GITHUB_RUN_ID", "0"))
     pulse_mode = determine_pulse_mode(event_name, trigger_source)
 
-    if args.only_on_changes:
-        has_changes = os.environ.get("HAS_CHANGES", "false").lower() == "true"
-        should_pulse = os.environ.get("SHOULD_PULSE", "false").lower() == "true"
-        if not (has_changes and should_pulse):
-            set_github_output("dispatch_result", "SKIPPED_IDLE")
-            _log_status(
-                pulse_mode=pulse_mode,
-                current_run_id=current_run_id,
-                next_pulse_required="false",
-                trigger_result="SKIPPED_IDLE",
-            )
-            return 0
+    has_changes = os.environ.get("HAS_CHANGES", "false").lower() == "true"
+    should_pulse = os.environ.get("SHOULD_PULSE", "false").lower() == "true"
+    active_change = has_changes and should_pulse
 
-    if not args.no_backoff and args.sleep_seconds > 0:
-        time.sleep(args.sleep_seconds)
+    if args.only_on_changes and not active_change:
+        set_github_output("dispatch_result", "SKIPPED_IDLE")
+        _log_status(
+            pulse_mode=pulse_mode,
+            current_run_id=current_run_id,
+            next_pulse_required="false",
+            trigger_result="SKIPPED_IDLE",
+        )
+        return 0
+
+    sleep_sec = args.sleep_seconds if active_change or args.idle_sleep_seconds is None else args.idle_sleep_seconds
+    if not args.no_backoff and sleep_sec > 0:
+        time.sleep(sleep_sec)
 
     check_res = get_active_runs(
         args.workflow,
@@ -315,6 +317,7 @@ def main() -> int:
     sub.add_parser("watchdog-check")
     dp = sub.add_parser("pulse-dispatch")
     dp.add_argument("--sleep-seconds", type=int, default=300)
+    dp.add_argument("--idle-sleep-seconds", type=int, default=None)
     dp.add_argument("--only-on-changes", action="store_true")
 
     args = parser.parse_args()
