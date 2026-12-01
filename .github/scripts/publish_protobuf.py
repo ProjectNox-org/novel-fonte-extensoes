@@ -110,7 +110,7 @@ def build_novel_protobuf(
         raise ValueError("repo.json meta must be an object")
 
     name = _required_str(meta.get("name"), "meta.name")
-    short_name = _required_str(meta.get("shortName") or "Nox Novels", "meta.shortName")
+    short_name = _required_str(meta.get("shortName") or "Nox Novel", "meta.shortName")
     website = _required_str(meta.get("website"), "meta.website")
     parsed_web = urlsplit(website)
     if parsed_web.scheme not in {"http", "https"} or not parsed_web.netloc:

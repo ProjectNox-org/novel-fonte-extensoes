@@ -130,9 +130,10 @@ function main() {
   const updatedMeta = {
     meta: {
       ...(repoMeta.meta || {}),
-      name: 'Project Nox · Extensões de Novels',
-      shortName: 'Nox Novels',
+      name: 'Project Nox Novel',
+      shortName: 'Nox Novel',
       website: 'https://projectnox-org.github.io',
+      discord: 'https://discord.com/invite/qNAMYUEmGj',
       catalogUrl: `${EXPECTED_RAW_PREFIX}.dist/plugins.min.json`,
       protobufUrl: `${EXPECTED_RAW_PREFIX}index.pb`,
       protobufSchema: 'projectnox.novels.catalog.v1',

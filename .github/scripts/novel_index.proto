@@ -6,9 +6,9 @@ package projectnox.novels.catalog.v1;
 
 // Top-level repository catalog container.
 message NovelIndex {
-  // Human-readable catalog name (e.g. "Project Nox · Extensões de Novels").
+  // Human-readable catalog name (e.g. "Project Nox Novel").
   string name = 1;
-  // Short institutional badge label (e.g. "Nox Novels").
+  // Short institutional badge label (e.g. "Nox Novel").
   string short_name = 2;
   // Official distribution/catalog website.
   string website = 3;

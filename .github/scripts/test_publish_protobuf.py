@@ -47,9 +47,10 @@ def _git(cwd: Path, *args: str) -> str:
 class NovelProtobufUnitTests(unittest.TestCase):
     def setUp(self) -> None:
         self.meta = {
-            "name": "Project Nox · Extensões de Novels",
-            "shortName": "Nox Novels",
+            "name": "Project Nox Novel",
+            "shortName": "Nox Novel",
             "website": "https://projectnox-org.github.io",
+            "discord": "https://discord.com/invite/qNAMYUEmGj",
             "sourceCommit": "0123456789abcdef0123456789abcdef01234567",
         }
         self.entries = [
@@ -211,9 +212,10 @@ class RealCatalogAndPublishPipelineTests(unittest.TestCase):
         min_entries = json.loads(min_path.read_text(encoding="utf-8"))
         full_entries = json.loads((REPO_ROOT / ".dist" / "plugins.json").read_text(encoding="utf-8"))
         meta = {
-            "name": "Project Nox · Extensões de Novels",
-            "shortName": "Nox Novels",
+            "name": "Project Nox Novel",
+            "shortName": "Nox Novel",
             "website": "https://projectnox-org.github.io",
+            "discord": "https://discord.com/invite/qNAMYUEmGj",
             "sourceCommit": "0123456789abcdef0123456789abcdef01234567",
         }
         pb_bytes = pp.build_novel_protobuf(
