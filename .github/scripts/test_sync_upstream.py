@@ -121,6 +121,66 @@ class PulseGuardTests(unittest.TestCase):
         self.assertEqual(rc, 0)
         mocked_runs.assert_not_called()
 
+    def test_watchdog_fails_closed_on_unknown_or_auth_error(self) -> None:
+        fake_err = pg.ActiveRunsResult(
+            status="FAILED",
+            runs=[],
+            attempts=1,
+            error="failed to determine base repo: not a git repository",
+            error_type="UNKNOWN",
+        )
+        ns = mock.MagicMock(
+            workflow="sync_upstream.yml",
+            repo=None,
+            event_name="schedule",
+            trigger_source="watchdog",
+            no_backoff=True,
+            defer_transient=True,
+        )
+        with (
+            mock.patch.dict(os.environ, {"GITHUB_EVENT_NAME": "schedule", "GITHUB_RUN_ID": "999", "GITHUB_REPOSITORY": "ProjectNox-org/novel-fonte-extensoes"}, clear=False),
+            mock.patch.object(pg, "get_active_runs", return_value=fake_err) as mocked_runs,
+        ):
+            rc = pg.cmd_watchdog_check(ns)
+        self.assertEqual(rc, 1)
+        mocked_runs.assert_called_once_with(
+            "sync_upstream.yml",
+            "999",
+            repo="ProjectNox-org/novel-fonte-extensoes",
+            allow_jitter=False,
+        )
+
+    def test_pulse_dispatch_uses_explicit_repo_and_fails_on_auth_error(self) -> None:
+        fake_ok = pg.ActiveRunsResult(status="OK", runs=[], attempts=1)
+        ns = mock.MagicMock(
+            workflow="sync_upstream.yml",
+            ref="main",
+            repo="ProjectNox-org/novel-fonte-extensoes",
+            event_name="workflow_dispatch",
+            trigger_source="heartbeat",
+            sleep_seconds=0,
+            idle_sleep_seconds=None,
+            only_on_changes=False,
+            no_backoff=True,
+            defer_transient=True,
+        )
+        auth_fail = subprocess.CompletedProcess(
+            args=["gh"],
+            returncode=1,
+            stdout="",
+            stderr="HTTP 401: Bad credentials",
+        )
+        with (
+            mock.patch.dict(os.environ, {"HAS_CHANGES": "false", "SHOULD_PULSE": "false"}, clear=False),
+            mock.patch.object(pg, "get_active_runs", return_value=fake_ok),
+            mock.patch.object(pg.subprocess, "run", return_value=auth_fail) as mocked_sub,
+        ):
+            rc = pg.cmd_pulse_dispatch(ns)
+        self.assertEqual(rc, 1)
+        called_cmd = mocked_sub.call_args[0][0]
+        self.assertIn("-R", called_cmd)
+        self.assertIn("ProjectNox-org/novel-fonte-extensoes", called_cmd)
+
 
 class SyncUpstreamIntegrationTests(unittest.TestCase):
     def setUp(self) -> None:

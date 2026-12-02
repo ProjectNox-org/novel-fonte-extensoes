@@ -37,6 +37,7 @@ jobs:
     env:
       GH_TOKEN: ${{ secrets.BOT_PAT || secrets.SYNC_PAT || github.token }}
       DISPATCH_TOKEN: ${{ secrets.BOT_PAT || secrets.SYNC_PAT || github.token }}
+      GH_REPO: ${{ github.repository }}
       PYTHONDONTWRITEBYTECODE: '1'
     steps:
       - name: Checkout main branch
@@ -76,7 +77,7 @@ jobs:
           GITHUB_EVENT_NAME: ${{ github.event_name }}
           TRIGGER_SOURCE: ${{ github.event.inputs.trigger_source || 'manual' }}
           CURRENT_RUN_ID: ${{ github.run_id }}
-        run: python3 .github/scripts/pulse_guard.py --defer-transient watchdog-check
+        run: python3 .github/scripts/pulse_guard.py --repo "${{ github.repository }}" --defer-transient watchdog-check
 
       - name: Check for upstream updates
         if: steps.guard.conclusion == 'success' && steps.guard.outputs.should_run_sync == 'true'
@@ -173,7 +174,9 @@ jobs:
 
       - name: Dispatch Build and Publish fallback (when using github.token)
         if: steps.sync.outputs.synced == 'true' && steps.auth_probe.outputs.has_pat != 'true'
-        run: gh workflow run build_push.yml --ref main
+        run: |
+          set -euo pipefail
+          gh workflow run build_push.yml -R "${{ github.repository }}" --ref main
 
       - name: Log sync & lag diagnostics
         if: always() && steps.guard.conclusion == 'success' && steps.guard.outputs.should_run_sync == 'true'
@@ -205,4 +208,4 @@ jobs:
           CURRENT_RUN_ID: ${{ github.run_id }}
           HAS_CHANGES: ${{ steps.check_upstream.outputs.has_changes || 'false' }}
           SHOULD_PULSE: ${{ steps.sync.outputs.should_pulse || 'false' }}
-        run: python3 .github/scripts/pulse_guard.py --defer-transient pulse-dispatch --sleep-seconds 120 --idle-sleep-seconds 840
+        run: python3 .github/scripts/pulse_guard.py --repo "${{ github.repository }}" --defer-transient pulse-dispatch --sleep-seconds 120 --idle-sleep-seconds 840

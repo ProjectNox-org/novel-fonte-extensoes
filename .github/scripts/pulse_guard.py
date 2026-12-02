@@ -190,10 +190,11 @@ def cmd_watchdog_check(args: argparse.Namespace) -> int:
         _log_status(pulse_mode=pulse_mode, current_run_id=current_run_id, active_run_check="SKIPPED")
         return 0
 
+    repo = args.repo or os.environ.get("GH_REPO") or os.environ.get("GITHUB_REPOSITORY")
     res = get_active_runs(
         args.workflow,
         current_run_id,
-        repo=args.repo,
+        repo=repo,
         allow_jitter=not args.no_backoff,
     )
     if res.status != "OK":
@@ -262,15 +263,20 @@ def cmd_pulse_dispatch(args: argparse.Namespace) -> int:
     if not args.no_backoff and sleep_sec > 0:
         time.sleep(sleep_sec)
 
+    repo = args.repo or os.environ.get("GH_REPO") or os.environ.get("GITHUB_REPOSITORY")
     check_res = get_active_runs(
         args.workflow,
         current_run_id,
-        repo=args.repo,
+        repo=repo,
         allow_jitter=not args.no_backoff,
     )
     if check_res.status != "OK":
-        set_github_output("dispatch_result", "DEFERRED_TO_WATCHDOG" if args.defer_transient else "FAILED")
-        return 0 if args.defer_transient else 1
+        transient = check_res.error_type in ("RATE_LIMIT", "SERVER_ERROR", "NETWORK_ERROR")
+        if args.defer_transient and transient:
+            set_github_output("dispatch_result", "DEFERRED_TO_WATCHDOG")
+            return 0
+        set_github_output("dispatch_result", "FAILED")
+        return 1
     if check_res.runs:
         set_github_output("dispatch_result", "SKIPPED_ALREADY_ACTIVE")
         return 0
@@ -280,25 +286,36 @@ def cmd_pulse_dispatch(args: argparse.Namespace) -> int:
         "--ref", args.ref,
         "-f", "trigger_source=heartbeat",
     ]
-    if args.repo:
-        cmd.extend(["-R", args.repo])
+    if repo:
+        cmd.extend(["-R", repo])
 
     env = os.environ.copy()
     token = os.environ.get("DISPATCH_TOKEN") or os.environ.get("GH_TOKEN")
     if token:
         env["GH_TOKEN"] = token
 
-    res = subprocess.run(cmd, capture_output=True, text=True, check=False, env=env)
-    if res.returncode == 0:
-        set_github_output("dispatch_result", "DISPATCHED")
-        return 0
+    last_err = ""
+    err_type = "UNKNOWN"
+    delays = [2, 4, 6]
+    for attempt in range(1, 4):
+        res = subprocess.run(cmd, capture_output=True, text=True, check=False, env=env)
+        if res.returncode == 0:
+            set_github_output("dispatch_result", "DISPATCHED")
+            return 0
 
-    err_type, _ = classify_github_error(res.stderr, res.returncode)
+        last_err = (res.stderr or res.stdout or f"exit code {res.returncode}").strip()
+        err_type, retry_after = classify_github_error(last_err, res.returncode)
+        if err_type == "AUTH_ERROR":
+            break
+        if attempt < 3 and not args.no_backoff:
+            delay = float(retry_after) if (retry_after and 0 < retry_after <= 15) else float(delays[attempt - 1])
+            time.sleep(delay + random.uniform(0.1, 1.0))
+
     if args.defer_transient and err_type in ("RATE_LIMIT", "SERVER_ERROR", "NETWORK_ERROR"):
         set_github_output("dispatch_result", "DEFERRED_TO_WATCHDOG")
         return 0
 
-    print(f"[Pulse Guard] Dispatch failed ({err_type}): {res.stderr.strip()}", file=sys.stderr)
+    print(f"[Pulse Guard] Dispatch failed ({err_type}): {last_err}", file=sys.stderr)
     set_github_output("dispatch_result", "FAILED")
     return 1
 
