@@ -1,5 +1,4 @@
 import { CheerioAPI, load as parseHTML } from 'cheerio';
-import { Parser } from 'htmlparser2';
 import { Plugin } from '@/types/plugin';
 import { NovelStatus } from '@libs/novelStatus';
 import { fetchApi } from '@libs/fetch';
@@ -10,7 +9,7 @@ class FuckNovelpia implements Plugin.PluginBase {
   name = 'FuckNovelpia';
   icon = 'src/en/fucknovelpia/icon.png';
   site = 'https://fucknovelpia.com/';
-  version = '1.1.5';
+  version = '1.1.6';
 
   sleep(ms: number): Promise<void> {
     return new Promise(resolve => setTimeout(resolve, ms));
@@ -62,11 +61,16 @@ class FuckNovelpia implements Plugin.PluginBase {
   }
 
   // Returns false once the site has silently clamped us past the real last page.
+  // The redesign renders <nav class="pager">: the active page is the element
+  // with aria-current, and the mobile header states "Page N of TOTAL".
   hasRequestedPage(cheerio: CheerioAPI, requestedPage: number): boolean {
     if (requestedPage <= 1) return true;
-    const activeText = cheerio('div.pagination a.active').first().text().trim();
-    const activePage = parseInt(activeText, 10);
-    // No pagination at all, or active page doesn't match what we asked for
+    const current = cheerio('nav.pager [aria-current="page"]').first().text();
+    const status = cheerio('nav.pager .pager__status').first().text();
+    const activePage =
+      parseInt(current.trim(), 10) ||
+      parseInt(status.replace(/,/g, '').match(/Page\s+(\d+)/i)?.[1] ?? '', 10);
+    // No pager at all, or active page doesn't match what we asked for
     // -> the site redirected us (usually back to page 1). Stop here.
     return !isNaN(activePage) && activePage === requestedPage;
   }
@@ -74,7 +78,10 @@ class FuckNovelpia implements Plugin.PluginBase {
   parseNovelsList(cheerio: CheerioAPI): Plugin.NovelItem[] {
     const novels: Plugin.NovelItem[] = [];
     const seen = new Set<string>();
-    cheerio('.card-book a').each((i, el) => {
+    // Redesign: <li class="book"><a href="/novel/slug"><div class="book__cover">
+    // <img src="…" alt="">…</div><h3 class="book__title">Title</h3>. The cover's
+    // alt text is empty now, so the title has to come from the heading.
+    cheerio('li.book a[href*="/novel/"]').each((i, el) => {
       const $el = cheerio(el);
 
       const href = $el.attr('href');
@@ -85,7 +92,9 @@ class FuckNovelpia implements Plugin.PluginBase {
 
       const img = $el.find('img').attr('src');
       const title =
-        $el.find('img').attr('alt') || $el.find('.title').text().trim();
+        $el.find('h3.book__title').text().trim() ||
+        $el.find('img').attr('alt')?.trim() ||
+        '';
 
       seen.add(path);
       novels.push({
@@ -101,56 +110,33 @@ class FuckNovelpia implements Plugin.PluginBase {
   async parseLatestUpdates() {
     const link = this.site + 'updates.php';
     const html = await this.fetchHtml(link);
+    const loadedCheerio = parseHTML(html);
     const novels: Plugin.NovelItem[] = [];
-    let tempNovel: Partial<Plugin.NovelItem> = {};
     const seen = new Set<string>();
 
-    const stateStack: ParsingState[] = [ParsingState.Idle];
-    const currentState = () => stateStack[stateStack.length - 1];
-    const pushState = (state: ParsingState) => stateStack.push(state);
-    const popState = () =>
-      stateStack.length > 1 ? stateStack.pop() : currentState();
+    // Redesign: updates are table rows now —
+    // <tr><th class="rt-series"><a class="rt-series__link" href="/novel/slug">
+    // <img class="rt-thumb" …><span class="rt-title">Title</span>.
+    loadedCheerio('tr th.rt-series a.rt-series__link').each((i, el) => {
+      const $el = loadedCheerio(el);
+      const href = $el.attr('href');
+      if (!href || !href.includes('/novel/')) return;
 
-    const parser = new Parser({
-      onopentag: (name, attribs) => {
-        const state = currentState();
-        if (attribs.class === 'updates-list') {
-          pushState(ParsingState.NovelList);
-        }
+      const path = href.startsWith('/') ? href.slice(1) : href;
+      if (seen.has(path)) return;
 
-        if (state === ParsingState.Idle) return;
+      const name =
+        $el.find('.rt-title').first().text().trim() ||
+        $el.find('img').attr('alt')?.trim() ||
+        '';
 
-        switch (name) {
-          case 'a':
-            if (seen.has(attribs.href)) return;
-            seen.add(attribs.href);
-            pushState(ParsingState.Novel);
-            tempNovel.path = attribs.href.substring(1);
-            break;
-          case 'img':
-            tempNovel.cover = attribs.src;
-            tempNovel.name = attribs.alt;
-            break;
-          case 'div':
-            switch (attribs.class) {
-              case 'copy':
-                if (tempNovel.name && tempNovel.path) {
-                  novels.push({ ...tempNovel } as Plugin.NovelItem);
-                  popState();
-                }
-                tempNovel = {};
-                break;
-              case 'install-banner':
-                popState();
-                break;
-            }
-            break;
-        }
-      },
+      seen.add(path);
+      novels.push({
+        path,
+        name,
+        cover: $el.find('img').attr('src'),
+      });
     });
-
-    parser.write(html);
-    parser.end();
 
     return novels;
   }
@@ -233,20 +219,28 @@ class FuckNovelpia implements Plugin.PluginBase {
     ).text();
 
     let parsed: {
+      '@type'?: string;
       name?: string;
-      image?: string;
+      image?: string | { url?: string };
       description?: string;
       author?: { name?: string } | { name?: string }[];
-      genre?: string[];
+      genre?: string | string[];
     } = {};
     try {
-      parsed = JSON.parse(novelInfo);
+      const raw = JSON.parse(novelInfo);
+      // The redesign ships an @graph whose Book node carries the metadata;
+      // older pages had the Book at the root, so both shapes are accepted.
+      const nodes: (typeof parsed)[] = Array.isArray(raw?.['@graph'])
+        ? raw['@graph']
+        : [raw];
+      parsed = nodes.find(node => node?.['@type'] === 'Book') ?? nodes[0] ?? {};
     } catch {
       // JSON-LD missing or malformed — fields will fall back to defaults
     }
 
     const name = parsed.name || loadedCheerio('h1').text().trim();
-    const cover = parsed.image;
+    const cover =
+      typeof parsed.image === 'string' ? parsed.image : parsed.image?.url;
     const summary =
       parsed.description || loadedCheerio('.hero-summary').text().trim();
     let author = [parsed.author]
@@ -262,9 +256,12 @@ class FuckNovelpia implements Plugin.PluginBase {
         .trim();
     }
 
-    let genres = [parsed.genre].flat().filter(Boolean).join(',');
+    let genres = (Array.isArray(parsed.genre) ? parsed.genre : [parsed.genre])
+      .filter((genre): genre is string => Boolean(genre))
+      .join(',');
     if (!genres) {
-      genres = loadedCheerio('.genre-pill')
+      // The redesign lists genres as tag links under the hero.
+      genres = loadedCheerio('.novel-tags a, .genre-pill')
         .map((_, el) => loadedCheerio(el).text().trim())
         .get()
         .filter(Boolean)
@@ -281,7 +278,12 @@ class FuckNovelpia implements Plugin.PluginBase {
       chapters: [],
     };
 
-    const rawStatus = loadedCheerio('.status-badge').text().trim();
+    // The status badge became one of the hero metadata chips.
+    const rawStatus =
+      loadedCheerio('.novel-meta-line li')
+        .map((_, el) => loadedCheerio(el).text().trim())
+        .get()
+        .find(text => /^(ongoing|completed|hiatus|dropped)$/i.test(text)) ?? '';
     const statusMap: Record<string, string | undefined> = {
       ongoing: NovelStatus.Ongoing,
       completed: NovelStatus.Completed,
@@ -291,19 +293,31 @@ class FuckNovelpia implements Plugin.PluginBase {
     novel.status = statusMap[rawStatus.toLowerCase()] || NovelStatus.Unknown;
 
     const chapters: Plugin.ChapterItem[] = [];
-    loadedCheerio('#chapter-list li').each((i, el) => {
-      const $el = loadedCheerio(el);
-      const href = ($el.find('a').attr('href') || '').trim();
-      const path = href.startsWith('/') ? href.slice(1) : href;
-      const name = $el.find('.chapter-item-main').text().trim();
-      if (!path || !name) return;
+    // Redesign: <ol class="ch-list"><li data-ch="3818"><a href=
+    // "/chapter.php?hash=…&ch=3818" data-ch-num="3818"><span class="ch-list__lbl">
+    // Chapter 3818</span></a></li>. The hash keeps saved chapter paths valid.
+    loadedCheerio('ol.ch-list li[data-ch] a[href*="chapter.php"]').each(
+      (i, el) => {
+        const $el = loadedCheerio(el);
+        const href = ($el.attr('href') || '').trim();
+        const path = href.startsWith('/') ? href.slice(1) : href;
+        const name = $el.find('.ch-list__lbl').text().trim();
+        if (!path || !name) return;
 
-      chapters.push({
-        name: name + ($el.find('.chapter-item-flag').length ? ' [IMG]' : ''),
-        path,
-        chapterNumber: Number($el.attr('data-ch')),
-      });
-    });
+        const number = Number(
+          $el.attr('data-ch-num') ?? $el.closest('li').attr('data-ch') ?? NaN,
+        );
+        const chapter: Plugin.ChapterItem = {
+          name:
+            name +
+            ($el.find('.ch-list__flag, .low-tag').length ? ' [IMG]' : ''),
+          path,
+        };
+        if (Number.isFinite(number)) chapter.chapterNumber = number;
+
+        chapters.push(chapter);
+      },
+    );
 
     // Chapters on the novel page are already listed oldest -> newest.
     novel.chapters = chapters;
@@ -315,7 +329,26 @@ class FuckNovelpia implements Plugin.PluginBase {
     const body = await this.fetchHtml(this.site + chapterPath, true);
     const $ = parseHTML(body);
 
-    const chapter = $('.reader').first();
+    // The reader markup was renamed in the redesign and chapter.php sits behind
+    // a Cloudflare managed challenge, so the container is looked up by trying
+    // the known wrappers instead of trusting a single class name.
+    const candidates = [
+      '.reader',
+      '#chapter-content',
+      '.chapter-content',
+      '.chapter-body',
+      'article.chapter',
+      '#content',
+      'main article',
+    ];
+    let chapter = $();
+    for (const selector of candidates) {
+      const found = $(selector).first();
+      if (found.length && found.text().trim().length > 200) {
+        chapter = found;
+        break;
+      }
+    }
 
     if (!chapter.length) {
       // A 200 without reader markup is a changed/blocked page, not an empty
@@ -775,9 +808,3 @@ class FuckNovelpia implements Plugin.PluginBase {
 }
 
 export default new FuckNovelpia();
-
-enum ParsingState {
-  Idle,
-  Novel,
-  NovelList,
-}
