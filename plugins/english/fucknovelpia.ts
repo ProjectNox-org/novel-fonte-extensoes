@@ -3,12 +3,6 @@ import { Plugin } from '@/types/plugin';
 import { NovelStatus } from '@libs/novelStatus';
 import { fetchApi } from '@libs/fetch';
 import { Filters, FilterTypes } from '@libs/filterInputs';
-import {
-  PluginError,
-  assertNoChallenge,
-  createPluginError,
-  httpError,
-} from '@libs/pluginError';
 
 const CHAPTER_FETCH_GAP_MS = 1000;
 const CHAPTER_WEBVIEW_HINT =
@@ -16,12 +10,74 @@ const CHAPTER_WEBVIEW_HINT =
 const SITE_WEBVIEW_HINT =
   'Cloudflare check required: open the source in WebView, complete the check, then retry.';
 
+// The app's QuickJS runtime only provides a fixed set of @libs modules and
+// @libs/pluginError is not one of them. Importing it made the whole plugin
+// fail to load with "Module not found" and every listing stayed empty
+// (issue #197), so the block detection and error codes live here instead.
+const ERROR_MESSAGES = {
+  Captcha: 'Captcha error, please open in webview',
+  Cloudflare: 'Cloudflare is blocking requests. Try again later.',
+  EmptyContent: 'No readable content was found.',
+  NetworkError: 'Could not reach site, please try to open in webview.',
+} as const;
+
+const CHALLENGE_TITLES = [
+  'bot verification',
+  'you are being redirected...',
+  'un instant...',
+  'one moment...',
+  'just a moment...',
+  'redirecting...',
+  'attention required! | cloudflare',
+];
+
+function pluginError(code: string, message?: string, status?: number): Error {
+  const error = new Error(message || code) as Error & {
+    code: string;
+    status?: number;
+  };
+  error.code = code;
+  if (status !== undefined) {
+    error.status = status;
+  }
+  return error;
+}
+
+function hostBase(url?: string): string {
+  const match = url?.match(/^https?:\/\/([^/?#]+)/i);
+  const host = (match ? match[1] : '').toLowerCase().replace(/^www\./, '');
+  if (!host) return '';
+  const parts = host.split('.');
+  if (parts.length > 1) {
+    parts.pop();
+  }
+  return parts.join('.');
+}
+
+function isChallengeBody(
+  html: string,
+  requestUrl: string,
+  responseUrl?: string,
+): boolean {
+  const reqHost = hostBase(requestUrl);
+  const resHost = hostBase(responseUrl);
+  if (reqHost && resHost && reqHost !== resHost) {
+    return true;
+  }
+  const titleMatch = html.match(/<title[^>]*>([^<]*)<\/title>/i);
+  const title = titleMatch ? titleMatch[1].trim().toLowerCase() : '';
+  if (!title) return false;
+  return (
+    CHALLENGE_TITLES.indexOf(title) !== -1 || /\bcloudflare\b/i.test(title)
+  );
+}
+
 class FuckNovelpia implements Plugin.PluginBase {
   id = 'FuckNovelpia';
   name = 'FuckNovelpia';
   icon = 'src/en/fucknovelpia/icon.png';
   site = 'https://fucknovelpia.com/';
-  version = '1.1.7';
+  version = '1.1.8';
   lastChapterFetchAt = 0;
 
   sleep(ms: number): Promise<void> {
@@ -43,7 +99,7 @@ class FuckNovelpia implements Plugin.PluginBase {
   // The site intermittently swaps in anti-scrape pages (nginx 403, a custom
   // "Blocked" 429 page, or a Cloudflare challenge) whose bodies contain no
   // reader markup. Parsing those silently produced empty chapters/novel lists
-  // (issue #2540). Throw PluginError instead, and wait out a 429 once.
+  // (issue #2540). Throw a coded error instead, and wait out a 429 once.
   //
   // Do not override User-Agent. fetchApi already sends the app's configured
   // agent, the same one WebView uses when the reader solves Cloudflare.
@@ -70,23 +126,20 @@ class FuckNovelpia implements Plugin.PluginBase {
       response.headers.get('cf-mitigated') || ''
     ).toLowerCase();
     if (mitigated && mitigated !== 'none') {
-      throw createPluginError(PluginError.Cloudflare, {
-        status: response.status,
-        message: hint,
-        url: response.url || url,
-      });
+      throw pluginError(ERROR_MESSAGES.Cloudflare, hint, response.status);
     }
     if (!response.ok) {
       if (response.status === 403 || response.status === 503) {
-        throw createPluginError(PluginError.Cloudflare, {
-          status: response.status,
-          message: hint,
-          url: response.url || url,
-        });
+        throw pluginError(ERROR_MESSAGES.Cloudflare, hint, response.status);
       }
-      throw httpError(response.status, undefined, response.url || url);
+      throw pluginError(
+        ERROR_MESSAGES.NetworkError,
+        `Could not reach site (${response.status}), please try to open in webview.`,
+      );
     }
-    assertNoChallenge(body, url, response.url, hint);
+    if (isChallengeBody(body, url, response.url)) {
+      throw pluginError(ERROR_MESSAGES.Captcha, hint, 403);
+    }
   }
 
   async fetchHtml(url: string, isChapter = false): Promise<string> {
@@ -404,9 +457,7 @@ class FuckNovelpia implements Plugin.PluginBase {
     // chapter — never report a false empty-success. Image-only chapters are
     // valid and must not be treated as empty.
     if (!chapter.length) {
-      throw createPluginError(PluginError.EmptyContent, {
-        message: CHAPTER_WEBVIEW_HINT,
-      });
+      throw pluginError(ERROR_MESSAGES.EmptyContent, CHAPTER_WEBVIEW_HINT);
     }
 
     // Remove things that aren't part of the chapter
@@ -416,9 +467,7 @@ class FuckNovelpia implements Plugin.PluginBase {
 
     const html = chapter.html()?.replace(/&nbsp;/g, ' ') ?? '';
     if (!chapter.text().trim() && !chapter.find('img').length) {
-      throw createPluginError(PluginError.EmptyContent, {
-        message: CHAPTER_WEBVIEW_HINT,
-      });
+      throw pluginError(ERROR_MESSAGES.EmptyContent, CHAPTER_WEBVIEW_HINT);
     }
     return html;
   }
