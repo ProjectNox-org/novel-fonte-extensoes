@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import argparse
 from dataclasses import dataclass
+from datetime import datetime, timezone
 import json
 import os
 import random
@@ -24,6 +25,10 @@ import subprocess
 import sys
 import time
 from typing import List, Optional, Tuple
+
+# GitHub can leave a run stuck in "queued" with no jobs; after this long it
+# is treated as a zombie instead of an active sync that blocks every pulse.
+STALE_QUEUED_SECONDS = 30 * 60
 
 
 @dataclass
@@ -87,6 +92,20 @@ def classify_github_error(error_msg: str, returncode: int = 1) -> Tuple[str, Opt
     return ("UNKNOWN" if returncode != 0 else "NONE", retry_after)
 
 
+def _created_age_seconds(created_at: str) -> Optional[float]:
+    """Seconds elapsed since an ISO-8601 timestamp, or None if unparseable."""
+    raw = (created_at or "").strip()
+    if not raw:
+        return None
+    try:
+        created = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if created.tzinfo is None:
+        created = created.replace(tzinfo=timezone.utc)
+    return max(0.0, (datetime.now(timezone.utc) - created).total_seconds())
+
+
 def get_active_runs(
     workflow_file: str,
     current_run_id: str,
@@ -100,7 +119,7 @@ def get_active_runs(
     cmd = [
         "gh", "run", "list",
         "--workflow", workflow_file,
-        "--json", "databaseId,status",
+        "--json", "databaseId,status,createdAt",
         "-L", "25",
     ]
     if repo:
@@ -119,7 +138,17 @@ def get_active_runs(
                 for run in data:
                     rid = str(run.get("databaseId"))
                     status = str(run.get("status", "")).lower()
-                    if rid != str(current_run_id) and status in {
+                    if rid == str(current_run_id):
+                        continue
+                    if status == "queued":
+                        age = _created_age_seconds(str(run.get("createdAt", "")))
+                        if age is not None and age > STALE_QUEUED_SECONDS:
+                            print(
+                                f"[Pulse Guard] IGNORED_STALE_QUEUED run={rid} age={int(age)}s",
+                                file=sys.stderr,
+                            )
+                            continue
+                    if status in {
                         "queued", "in_progress", "waiting", "requested", "pending",
                     }:
                         try:
