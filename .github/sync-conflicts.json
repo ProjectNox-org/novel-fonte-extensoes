@@ -1,1 +1,17 @@
-{}
+{
+  "plugins/english/fucknovelpia": {
+    "conflicted_files": [
+      "plugins/english/fucknovelpia.ts"
+    ],
+    "detected_at": "2026-12-08T21:34:21+00:00",
+    "kind": "merge_conflict",
+    "local_versions": {
+      "FuckNovelpia": "1.1.7"
+    },
+    "reason": "3-way merge conflict; preserved Project Nox implementation",
+    "upstream_sha": "e592ea45e1a919bf2bded40460fec4b4257d53a9",
+    "upstream_versions": {
+      "FuckNovelpia": "1.1.6"
+    }
+  }
+}
