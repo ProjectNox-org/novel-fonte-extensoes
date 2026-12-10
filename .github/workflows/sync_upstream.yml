@@ -79,6 +79,60 @@ jobs:
           CURRENT_RUN_ID: ${{ github.run_id }}
         run: python3 .github/scripts/pulse_guard.py --repo "${{ github.repository }}" --defer-transient watchdog-check
 
+      - name: Self-heal stale queued runs
+        if: steps.guard.conclusion == 'success'
+        env:
+          CURRENT_RUN_ID: ${{ github.run_id }}
+        run: |
+          python3 - <<'PY'
+          import datetime as dt
+          import json
+          import os
+          import subprocess
+          import sys
+
+          repo = os.environ.get("GH_REPO") or os.environ["GITHUB_REPOSITORY"]
+          current = str(os.environ.get("CURRENT_RUN_ID", "0"))
+          listed = subprocess.run(
+              [
+                  "gh", "run", "list", "--workflow", "sync_upstream.yml",
+                  "--json", "databaseId,status,createdAt", "-L", "50",
+              ],
+              capture_output=True,
+              text=True,
+          )
+          if listed.returncode != 0:
+              print(f"::warning::Self-heal could not list runs: {listed.stderr.strip()}")
+              sys.exit(0)
+
+          now = dt.datetime.now(dt.timezone.utc)
+          for run in json.loads(listed.stdout or "[]"):
+              if str(run.get("status", "")).lower() != "queued":
+                  continue
+              rid = str(run.get("databaseId"))
+              if rid == current:
+                  continue
+              created = str(run.get("createdAt", "")).replace("Z", "+00:00")
+              try:
+                  age = (now - dt.datetime.fromisoformat(created)).total_seconds()
+              except ValueError:
+                  continue
+              if age <= 30 * 60:
+                  continue
+              cancel = subprocess.run(
+                  [
+                      "gh", "api", "-X", "POST",
+                      f"repos/{repo}/actions/runs/{rid}/cancel",
+                  ],
+                  capture_output=True,
+                  text=True,
+              )
+              if cancel.returncode == 0:
+                  print(f"CANCELLED_STALE_QUEUED run={rid} age={int(age)}s")
+              else:
+                  print(f"::warning::Could not cancel stale queued run {rid}: {cancel.stderr.strip()}")
+          PY
+
       - name: Check for upstream updates
         if: steps.guard.conclusion == 'success' && steps.guard.outputs.should_run_sync == 'true'
         id: check_upstream
@@ -167,6 +221,13 @@ jobs:
               exit "$SYNC_EXIT"
             fi
           done
+
+      - name: Fail on unresolved sync conflicts
+        if: steps.sync.conclusion == 'success' && steps.sync.outputs.has_conflicts == 'true'
+        run: |
+          echo "::error::Sync finished with ${{ steps.sync.outputs.conflict_count }} isolated conflict(s); see .github/sync-conflicts.json and .github/sync-report.md. Refusing to continue silently."
+          cat .github/sync-conflicts.json
+          exit 1
 
       - name: Validate repository consistency after sync
         if: steps.sync.conclusion == 'success' && steps.check_upstream.outputs.has_changes == 'true'
