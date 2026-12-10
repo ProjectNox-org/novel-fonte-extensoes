@@ -320,10 +320,13 @@ def cmd_pulse_dispatch(args: argparse.Namespace) -> int:
     if check_res.status != "OK":
         transient = check_res.error_type in ("RATE_LIMIT", "SERVER_ERROR", "NETWORK_ERROR")
         if args.defer_transient and transient:
-            set_github_output("dispatch_result", "DEFERRED_TO_WATCHDOG")
-            return 0
-        set_github_output("dispatch_result", "FAILED")
-        return 1
+            # Fail-open: concurrency serializes duplicate pulses; exiting without a
+            # successor is what silently kills the chain.
+            check_res = ActiveRunsResult(status="OK", runs=[], attempts=check_res.attempts,
+                                         error=None, error_type=None, retry_after=None)
+        else:
+            set_github_output("dispatch_result", "FAILED")
+            return 1
     if check_res.runs:
         set_github_output("dispatch_result", "SKIPPED_ALREADY_ACTIVE")
         return 0
@@ -358,10 +361,7 @@ def cmd_pulse_dispatch(args: argparse.Namespace) -> int:
             delay = float(retry_after) if (retry_after and 0 < retry_after <= 15) else float(delays[attempt - 1])
             time.sleep(delay + random.uniform(0.1, 1.0))
 
-    if args.defer_transient and err_type in ("RATE_LIMIT", "SERVER_ERROR", "NETWORK_ERROR"):
-        set_github_output("dispatch_result", "DEFERRED_TO_WATCHDOG")
-        return 0
-
+    # Never exit 0 without a successor: a green run with no next pulse is a stall.
     print(f"[Pulse Guard] Dispatch failed ({err_type}): {last_err}", file=sys.stderr)
     set_github_output("dispatch_result", "FAILED")
     return 1
