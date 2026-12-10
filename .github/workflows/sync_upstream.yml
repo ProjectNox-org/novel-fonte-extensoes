@@ -262,11 +262,18 @@ jobs:
           PY
 
       - name: Trigger next check (continuous self-healing heartbeat)
-        if: always() && !cancelled() && steps.guard.conclusion == 'success' && steps.guard.outputs.should_run_sync == 'true' && (steps.sync.conclusion == 'success' || steps.sync.conclusion == 'skipped')
+        if: always() && !cancelled() && steps.guard.conclusion == 'success'
         env:
           GITHUB_EVENT_NAME: ${{ github.event_name }}
           TRIGGER_SOURCE: ${{ github.event.inputs.trigger_source || 'manual' }}
           CURRENT_RUN_ID: ${{ github.run_id }}
           HAS_CHANGES: ${{ steps.check_upstream.outputs.has_changes || 'false' }}
           SHOULD_PULSE: ${{ steps.sync.outputs.should_pulse || 'false' }}
-        run: python3 .github/scripts/pulse_guard.py --repo "${{ github.repository }}" --defer-transient pulse-dispatch --sleep-seconds 120 --idle-sleep-seconds 840
+          SYNC_CONCLUSION: ${{ steps.sync.conclusion }}
+        run: |
+          # Back off after a failed sync instead of breaking the 24/7 chain.
+          PULSE_SLEEP=120
+          if [ "$SYNC_CONCLUSION" != "success" ]; then
+            PULSE_SLEEP=900
+          fi
+          python3 .github/scripts/pulse_guard.py --repo "${{ github.repository }}" --defer-transient pulse-dispatch --sleep-seconds "$PULSE_SLEEP" --idle-sleep-seconds 840

@@ -29,6 +29,8 @@ from typing import List, Optional, Tuple
 # GitHub can leave a run stuck in "queued" with no jobs; after this long it
 # is treated as a zombie instead of an active sync that blocks every pulse.
 STALE_QUEUED_SECONDS = 30 * 60
+# Runs stuck longer than this are ignored so a single hung run cannot kill the chain.
+STALE_ACTIVE_SECONDS = 100 * 60
 
 
 @dataclass
@@ -140,11 +142,27 @@ def get_active_runs(
                     status = str(run.get("status", "")).lower()
                     if rid == str(current_run_id):
                         continue
+                    # Successor-only: runs created before this one cannot continue the chain.
+                    try:
+                        if 0 < int(rid) <= int(current_run_id):
+                            continue
+                    except (TypeError, ValueError):
+                        pass
                     if status == "queued":
                         age = _created_age_seconds(str(run.get("createdAt", "")))
                         if age is not None and age > STALE_QUEUED_SECONDS:
                             print(
                                 f"[Pulse Guard] IGNORED_STALE_QUEUED run={rid} age={int(age)}s",
+                                file=sys.stderr,
+                            )
+                            continue
+                    if status in {
+                        "in_progress", "waiting", "requested", "pending",
+                    }:
+                        age = _created_age_seconds(str(run.get("createdAt", "")))
+                        if age is not None and age > STALE_ACTIVE_SECONDS:
+                            print(
+                                f"[Pulse Guard] IGNORED_STALE_ACTIVE run={rid} age={int(age)}s",
                                 file=sys.stderr,
                             )
                             continue
