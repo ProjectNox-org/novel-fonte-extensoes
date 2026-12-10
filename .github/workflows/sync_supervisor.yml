@@ -1,0 +1,48 @@
+name: Sync Supervisor
+
+# GitHub-native recovery: revives the self-dispatch chain when a sync run
+# completes without leaving a successor (dispatch failures, rate limits, crashes).
+on:
+  workflow_run:
+    workflows: ["Sync Upstream (LNReader)"]
+    types: [completed]
+  schedule:
+    - cron: '7,22,37,52 * * * *'
+  workflow_dispatch:
+
+permissions:
+  actions: write
+  contents: read
+
+concurrency:
+  group: sync-supervisor
+  cancel-in-progress: false
+
+jobs:
+  revive:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - name: Revive sync chain if no successor exists
+        env:
+          GH_TOKEN: ${{ secrets.SYNC_PAT || secrets.BOT_PAT || github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          sleep 25
+          q=$(gh run list -R "$REPO" --workflow sync_upstream.yml --status queued -L 20 --json databaseId --jq length)
+          r=$(gh run list -R "$REPO" --workflow sync_upstream.yml --status in_progress -L 20 --json databaseId --jq length)
+          active=$((q + r))
+          if [ "$active" -gt 0 ]; then
+            echo "ACTIVE=$active successor already present; nothing to do."
+            exit 0
+          fi
+          last=$(gh run list -R "$REPO" --workflow sync_upstream.yml -L1 --json conclusion,createdAt --jq '.[0]')
+          conc=$(printf '%s' "$last" | jq -r '.conclusion // "unknown"')
+          created=$(printf '%s' "$last" | jq -r '.createdAt')
+          age=$(( $(date +%s) - $(date -d "$created" +%s) ))
+          echo "LAST conclusion=$conc age=${age}s"
+          if [ "$conc" = "failure" ] || [ "$conc" = "cancelled" ] || [ "$age" -gt 2700 ]; then
+            gh workflow run sync_upstream.yml -R "$REPO" 
+            echo "REVIVED sync chain (conclusion=$conc age=${age}s)"
+          fi
