@@ -346,8 +346,8 @@ def cmd_pulse_dispatch(args: argparse.Namespace) -> int:
 
     last_err = ""
     err_type = "UNKNOWN"
-    delays = [2, 4, 6]
-    for attempt in range(1, 4):
+    delays = [10, 20, 40, 60, 120, 180]
+    for attempt in range(1, len(delays) + 1):
         res = subprocess.run(cmd, capture_output=True, text=True, check=False, env=env)
         if res.returncode == 0:
             set_github_output("dispatch_result", "DISPATCHED")
@@ -357,7 +357,7 @@ def cmd_pulse_dispatch(args: argparse.Namespace) -> int:
         err_type, retry_after = classify_github_error(last_err, res.returncode)
         if err_type == "AUTH_ERROR":
             break
-        if attempt < 3 and not args.no_backoff:
+        if attempt < len(delays) and not args.no_backoff:
             delay = float(retry_after) if (retry_after and 0 < retry_after <= 15) else float(delays[attempt - 1])
             time.sleep(delay + random.uniform(0.1, 1.0))
 
