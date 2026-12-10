@@ -30,6 +30,19 @@ jobs:
         run: |
           set -euo pipefail
           sleep 25
+          now=$(date +%s)
+          # Cancel stale runs that would otherwise block recovery forever.
+          for st in queued in_progress; do
+            gh run list -R "$REPO" --workflow sync_upstream.yml --status "$st" -L 20 --json databaseId,createdAt \
+              --jq '.[] | "\(.databaseId) \(.createdAt)"' | while read -r rid created; do
+                age=$(( now - $(date -d "$created" +%s) ))
+                if { [ "$st" = queued ] && [ "$age" -gt 5400 ]; } || { [ "$st" = in_progress ] && [ "$age" -gt 9000 ]; }; then
+                  echo "STALE_$st run=$rid age=${age}s -> cancel"
+                  gh run cancel "$rid" -R "$REPO" || true
+                fi
+              done
+          done
+          sleep 5
           q=$(gh run list -R "$REPO" --workflow sync_upstream.yml --status queued -L 20 --json databaseId --jq length)
           r=$(gh run list -R "$REPO" --workflow sync_upstream.yml --status in_progress -L 20 --json databaseId --jq length)
           active=$((q + r))
