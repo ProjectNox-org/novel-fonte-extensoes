@@ -3,11 +3,8 @@ name: Sync Supervisor
 # GitHub-native recovery: revives the self-dispatch chain when a sync run
 # completes without leaving a successor (dispatch failures, rate limits, crashes).
 on:
-  workflow_run:
-    workflows: ["Sync Upstream (LNReader)"]
-    types: [completed]
   schedule:
-    - cron: '7,22,37,52 * * * *'
+    - cron: '10,40 * * * *'
   workflow_dispatch:
 
 permissions:
@@ -25,7 +22,7 @@ jobs:
     steps:
       - name: Revive sync chain if no successor exists
         env:
-          GH_TOKEN: ${{ secrets.SYNC_PAT || secrets.BOT_PAT || github.token }}
+          GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
         run: |
           set -euo pipefail

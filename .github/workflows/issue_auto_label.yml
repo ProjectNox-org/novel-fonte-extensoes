@@ -43,24 +43,29 @@ jobs:
                   SELECTED_SEVERITY="Other"
                   ;;
           esac
-          echo "SELECTED_SEVERITY=$SELECTED_SEVERITY" >> "$GITHUB_ENV"
+          printf 'selected_severity=%s\n' "$(printf '%s' "$SELECTED_SEVERITY" | tr -d '\r\n')" >> "$GITHUB_OUTPUT"
 
       - name: Extract Plugin From Issue Body
         id: parse-issue
         run: |
-          SELECTED_PLUGIN=$(printf '%s\n' "$ISSUE_BODY" | awk '/### Plugin/ {f=1; next} f && NF {print; exit}' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
+          SELECTED_PLUGIN=$(printf '%s\n' "$ISSUE_BODY" | awk '/### Plugin/ {f=1; next} f && NF {print; exit}' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//' | tr -d '\r\n')
 
-          echo "SELECTED_PLUGIN=$SELECTED_PLUGIN" >> "$GITHUB_ENV"
+          DELIM="ghadelim_$(od -An -N8 -tx1 /dev/urandom | tr -d ' \n')"
+          printf 'selected_plugin<<%s\n%s\n%s\n' "$DELIM" "$SELECTED_PLUGIN" "$DELIM" >> "$GITHUB_OUTPUT"
 
       - name: Extract Language From Issue Body
         id: extract-language
         run: |
-          SELECTED_LANGUAGE=$(printf '%s\n' "$ISSUE_BODY" | awk '/### Language/ {f=1; next} f && NF {print; exit}' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
+          SELECTED_LANGUAGE=$(printf '%s\n' "$ISSUE_BODY" | awk '/### Language/ {f=1; next} f && NF {print; exit}' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//' | tr -d '\r\n')
 
-          echo "SELECTED_LANGUAGE=$SELECTED_LANGUAGE" >> "$GITHUB_ENV"
+          DELIM="ghadelim_$(od -An -N8 -tx1 /dev/urandom | tr -d ' \n')"
+          printf 'selected_language<<%s\n%s\n%s\n' "$DELIM" "$SELECTED_LANGUAGE" "$DELIM" >> "$GITHUB_OUTPUT"
 
       - name: Determine Corresponding Label
         id: determine-label
+        env:
+          SELECTED_PLUGIN: ${{ steps.parse-issue.outputs.selected_plugin }}
+          SELECTED_LANGUAGE: ${{ steps.extract-language.outputs.selected_language }}
         run: |
           LABELS="$(jq --arg keys "$SELECTED_PLUGIN" '. as $data | $keys | split(", ") as $keyList | $keyList[] | . as $key | if $data[$key] != null then "\($key)[\($data[$key])]" else empty end' ./.github/scripts/keys.json | sed 's/"//g' | sed 's/^[^:]*: //')"
 
@@ -76,15 +81,17 @@ jobs:
             FINAL_LABELS="${FINAL_LABELS}"$'\n'"language: $LOWERCASE_LANGUAGE"
           fi
 
-          # Save to GitHub environment
-          printf "LABELS<<EOF\n%s\nEOF\n" "$FINAL_LABELS" >> "$GITHUB_ENV"
+          DELIM="ghadelim_$(od -An -N8 -tx1 /dev/urandom | tr -d ' \n')"
+          printf 'labels<<%s\n%s\n%s\n' "$DELIM" "$FINAL_LABELS" "$DELIM" >> "$GITHUB_OUTPUT"
 
       - name: Add Labels To Issue
-        if: env.LABELS != ''
+        if: steps.determine-label.outputs.labels != ''
         env:
           GH_TOKEN: ${{ github.token }}
           ISSUE_NUMBER: ${{ github.event.issue.number }}
           REPOSITORY: ${{ github.repository }}
+          SELECTED_SEVERITY: ${{ steps.extract-severity.outputs.selected_severity }}
+          LABELS: ${{ steps.determine-label.outputs.labels }}
         run: |
           jq -n \
             --arg severity "$(printf '%s' "$SELECTED_SEVERITY" | node -e "process.stdin.on('data', data => process.stdout.write(data.toString().toLowerCase()))")" \
@@ -93,5 +100,5 @@ jobs:
             | gh api --method POST "repos/$REPOSITORY/issues/$ISSUE_NUMBER/labels" --input -
 
       - name: Handle Missing Label
-        if: env.LABELS == ''
+        if: steps.determine-label.outputs.labels == ''
         run: echo "No matching label found for the selected plugin."
