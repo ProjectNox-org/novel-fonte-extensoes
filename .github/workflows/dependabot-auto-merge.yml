@@ -1,0 +1,144 @@
+name: Dependabot Safe Auto-Merge
+
+on:
+  pull_request_target:
+    types:
+      - opened
+      - synchronize
+      - reopened
+      - ready_for_review
+
+permissions: {}
+
+jobs:
+  auto-merge:
+    if: >-
+      github.event.pull_request.user.login == 'dependabot[bot]' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.draft == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - name: Fetch Dependabot metadata
+        id: metadata
+        uses: dependabot/fetch-metadata@21025c705c08248db411dc16f3619e6b5f9ea21a # v2.5.0
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Validate scope, stability & merge safely
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          UPDATE_TYPE: ${{ steps.metadata.outputs.update-type }}
+          DEPENDENCY_NAMES: ${{ steps.metadata.outputs.dependency-names }}
+          NEW_VERSION: ${{ steps.metadata.outputs.new-version }}
+          PACKAGE_ECOSYSTEM: ${{ steps.metadata.outputs.package-ecosystem }}
+          ALLOWED_ECOSYSTEMS: "github-actions"
+        run: |
+          set -euo pipefail
+
+          # 1. Verify allowed ecosystem and low-risk update type
+          case ",${ALLOWED_ECOSYSTEMS}," in
+            *",${PACKAGE_ECOSYSTEM},"*) ;;
+            *)
+              echo "Skipping auto-merge: ecosystem '${PACKAGE_ECOSYSTEM}' not in allowed list (${ALLOWED_ECOSYSTEMS})."
+              exit 0
+              ;;
+          esac
+
+          case "${UPDATE_TYPE}" in
+            "version-update:semver-patch"|"version-update:semver-minor") ;;
+            *)
+              echo "Skipping auto-merge: update-type '${UPDATE_TYPE}' requires manual review."
+              exit 0
+              ;;
+          esac
+
+          # 2. Reject pre-releases (alpha/beta/rc/dev/snapshot/preview)
+          if printf '%s\n%s' "${NEW_VERSION}" "${PR_TITLE}" | grep -qiE '(^|[-._])(alpha|beta|rc|dev|snapshot|preview|canary|nightly|m[0-9]+)([0-9._-]|$)'; then
+            echo "Skipping auto-merge: pre-release detected (${NEW_VERSION} / ${PR_TITLE})."
+            exit 0
+          fi
+
+          # 3. Verify changed files strictly match allowed manifest/workflow/lock patterns
+          FILES_JSON=$(gh pr view "$PR_NUMBER" -R "$REPO" --json files --jq '[.files[].path]')
+          node -e '
+            const files = JSON.parse(process.argv[1]);
+            if (!Array.isArray(files) || files.length === 0) {
+              console.error("No files found on PR");
+              process.exit(1);
+            }
+            const allowed = [
+              /^\.github\/workflows\/[^/]+\.ya?ml$/,
+            ];
+            for (const f of files) {
+              if (!allowed.some((re) => re.test(f))) {
+                console.log(`Skipping auto-merge: unexpected file modified: ${f}`);
+                process.exit(2);
+              }
+            }
+          ' "$FILES_JSON" || {
+            rc=$?
+            [ "$rc" -eq 2 ] && exit 0
+            exit "$rc"
+          }
+
+          # 4. Ensure PR has no conflicts
+          MERGEABLE=$(gh pr view "$PR_NUMBER" -R "$REPO" --json mergeable --jq '.mergeable')
+          if [ "$MERGEABLE" = "CONFLICTING" ]; then
+            echo "PR has merge conflicts; auto-merge blocked."
+            exit 0
+          fi
+
+          # 5. Prefer GitHub native auto-merge when branch protection enforces required checks
+          DEFAULT_BRANCH=$(gh api "repos/${REPO}" --jq '.default_branch')
+          ALLOW_AUTO=$(gh api "repos/${REPO}" --jq '.allow_auto_merge')
+          REQ_CHECKS=$(gh api "repos/${REPO}/branches/${DEFAULT_BRANCH}/protection/required_status_checks" --jq '.contexts | length' 2>/dev/null || echo 0)
+
+          if [ "$ALLOW_AUTO" = "true" ] && [ "${REQ_CHECKS:-0}" -gt 0 ]; then
+            gh pr merge "$PR_NUMBER" -R "$REPO" --auto --squash --delete-branch
+            echo "Enabled GitHub auto-merge (waiting for ${REQ_CHECKS} required status checks)."
+            exit 0
+          fi
+
+          # 6. Wait for any in-flight checks on this exact head SHA before merging
+          sleep 10
+          for attempt in $(seq 1 36); do
+            STATUS=$(gh api "repos/${REPO}/commits/${HEAD_SHA}/check-runs" --jq '
+              .check_runs
+              | map(select(.name != "Validate scope, stability & merge safely" and .name != "auto-merge"))
+              | {
+                  total: length,
+                  pending: ([.[] | select(.status != "completed")] | length),
+                  failed: ([.[] | select(.status == "completed" and (.conclusion != "success" and .conclusion != "neutral" and .conclusion != "skipped"))] | length)
+                }
+            ')
+            PENDING=$(printf '%s' "$STATUS" | jq -r '.pending')
+            FAILED=$(printf '%s' "$STATUS" | jq -r '.failed')
+            if [ "$FAILED" -gt 0 ]; then
+              echo "Skipping auto-merge: ${FAILED} check(s) failed."
+              exit 0
+            fi
+            if [ "$PENDING" -eq 0 ]; then
+              break
+            fi
+            echo "Waiting for ${PENDING} check(s) to finish (${attempt}/36)..."
+            sleep 30
+          done
+
+          FINAL_CHECK=$(gh pr view "$PR_NUMBER" -R "$REPO" --json headRefOid,mergeable --jq '"\(.headRefOid)|\(.mergeable)"')
+          CUR_SHA="${FINAL_CHECK%%|*}"
+          CUR_MERGE="${FINAL_CHECK##*|}"
+          if [ "$CUR_SHA" != "$HEAD_SHA" ] || [ "$CUR_MERGE" = "CONFLICTING" ]; then
+            echo "PR changed or became conflicting (${CUR_SHA} / ${CUR_MERGE}); aborting auto-merge."
+            exit 0
+          fi
+
+          gh pr merge "$PR_NUMBER" -R "$REPO" --squash --delete-branch
+          echo "Safely auto-merged Dependabot PR #${PR_NUMBER}."
