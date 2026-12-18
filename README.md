@@ -27,7 +27,7 @@
 > Você **não precisa baixar este repositório de código-fonte** — ele reúne apenas o código e as automações usados por desenvolvedores. Os plugins prontos para utilização estão disponíveis no catálogo oficial de distribuição:
 > [**Project Nox · Extensões de Novels**](https://github.com/ProjectNox-org/novel-extensoes) (`novel-extensoes`)
 >
-> Para solicitar novas fontes ou relatar problemas, consulte a [Central de Pedidos (`project-nox-requests`)](https://github.com/ProjectNox-org/project-nox-requests) e acompanhe o andamento pelo [Project Nox Tracker](https://projectnox-org.github.io/project-nox-tracker/). *(A integração específica de novels nesses canais está em andamento; confirme a disponibilidade nos formulários.)*
+> Para solicitar novas fontes ou relatar problemas, consulte a [Central de Pedidos (`project-nox-requests`)](https://github.com/ProjectNox-org/project-nox-requests) *(A integração específica de novels nesses canais está em andamento; confirme a disponibilidade nos formulários.)*
 
 ## Sobre o projeto
 
@@ -110,7 +110,7 @@ LNReader/lnreader-plugins (master) → ProjectNox-org/novel-fonte-extensoes (mai
 
 ## Como contribuir
 
-1. **Consulte solicitações existentes:** verifique antes pedidos e registros disponíveis na [Central de Pedidos (`project-nox-requests`)](https://github.com/ProjectNox-org/project-nox-requests) e no [Project Nox Tracker](https://projectnox-org.github.io/project-nox-tracker/).
+1. **Consulte solicitações existentes:** verifique antes pedidos e registros disponíveis na [Central de Pedidos (`project-nox-requests`)](https://github.com/ProjectNox-org/project-nox-requests).
 2. **Crie uma branch a partir da `main`:** utilize um nome claro (ex.: `fix/nome-do-plugin` ou `feat/nova-fonte`).
 3. **Respeite os padrões do repositório e do LNReader:** siga [`CODING_STANDARDS.md`](CODING_STANDARDS.md), [`AGENTS.md`](AGENTS.md) e os guias em [`docs/quickstart.md`](docs/quickstart.md), [`docs/docs.md`](docs/docs.md) e [`docs/testing.md`](docs/testing.md).
 4. **Preserve identidade, compatibilidade e versões:** mantenha `id` estável, ajuste apenas quando necessário a versão semântica conforme as regras do LNReader e preserve os avisos de autoria originais.
@@ -122,7 +122,6 @@ LNReader/lnreader-plugins (master) → ProjectNox-org/novel-fonte-extensoes (mai
 O Project Nox adota uma estrutura unificada de atendimento para mangás, animes e novels:
 
 - **Central de Pedidos ([`project-nox-requests`](https://github.com/ProjectNox-org/project-nox-requests)):** canal institucional para solicitar novas extensões e relatar problemas *(integração dedicada para novels em andamento nos formulários)*.
-- **Tracker ([Project Nox Tracker](https://projectnox-org.github.io/project-nox-tracker/)):** painel público para consultar e acompanhar solicitações e correções *(integração específica de novels em andamento)*.
 - **Formulários técnicos deste repositório:** os modelos para desenvolvedores residem em [`.github/ISSUE_TEMPLATE/`](.github/ISSUE_TEMPLATE) *(a aba de Issues de `novel-fonte-extensoes` permanece desativada no momento para concentrar o fluxo nos canais institucionais)*.
 
 ## Projetos relacionados
@@ -132,7 +131,6 @@ O Project Nox adota uma estrutura unificada de atendimento para mangás, animes 
 - [**Project Nox · Extensões de Mangá**](https://github.com/ProjectNox-org/manga-extensoes) — Catálogo de distribuição de mangás.
 - [**Project Nox · Código-fonte das Extensões de Anime**](https://github.com/ProjectNox-org/anime-fonte-extensoes) — Código-fonte em Kotlin para Aniyomi, Anikku e forks.
 - [**Project Nox · Extensões de Anime**](https://github.com/ProjectNox-org/anime-extensoes) — Catálogo de distribuição de animes.
-- [**Central Oficial do Project Nox**](https://projectnox-org.github.io/) — Portal oficial com orientações e visão geral do ecossistema.
 
 ## Créditos e atribuições
 
