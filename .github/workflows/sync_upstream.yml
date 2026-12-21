@@ -18,19 +18,136 @@ on:
           - heartbeat
           - watchdog
   schedule:
-    - cron: '*/15 * * * *'
-
-concurrency:
-  group: sync-upstream-lnreader
-  cancel-in-progress: false
+    - cron: '*/5 * * * *'
 
 permissions: {}
 
 jobs:
+  check:
+    name: Check LNReader upstream SHA
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      should_sync: ${{ steps.gate.outputs.should_sync }}
+      upstream_sha: ${{ steps.gate.outputs.upstream_sha }}
+      reason: ${{ steps.gate.outputs.reason }}
+    steps:
+      - name: Compare remote upstream HEAD with sync-state.json
+        id: gate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          FORCE_SYNC: ${{ github.event.inputs.force || 'false' }}
+        run: |
+          set -euo pipefail
+          UPSTREAM_REPO="LNReader/lnreader-plugins"
+          UPSTREAM_URL="https://github.com/${UPSTREAM_REPO}.git"
+          REMOTE_SHA=""
+          for attempt in 1 2 3; do
+            if REMOTE_SHA=$(git ls-remote "$UPSTREAM_URL" refs/heads/master 2>/tmp/ls_remote.err | awk 'NR==1{print $1}') && [ -n "$REMOTE_SHA" ]; then
+              break
+            fi
+            echo "Attempt $attempt failed reading upstream HEAD: $(cat /tmp/ls_remote.err || true)"
+            sleep $((attempt * 3))
+          done
+          rm -f /tmp/ls_remote.err
+          if [ -z "$REMOTE_SHA" ]; then
+            echo "::error::Failed to resolve upstream HEAD for $UPSTREAM_URL after 3 attempts."
+            exit 1
+          fi
+          echo "upstream_sha=$REMOTE_SHA" >> "$GITHUB_OUTPUT"
+
+          if [ "$FORCE_SYNC" = "true" ]; then
+            echo "should_sync=true" >> "$GITHUB_OUTPUT"
+            echo "reason=forced" >> "$GITHUB_OUTPUT"
+            echo "### Check: forced sync" >> "$GITHUB_STEP_SUMMARY"
+            echo "- Upstream HEAD: \`$REMOTE_SHA\`" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          STATE_JSON=""
+          for attempt in 1 2 3; do
+            if STATE_JSON=$(gh api "repos/${REPO}/contents/.github/sync-state.json?ref=main" -H "Accept: application/vnd.github.raw" 2>/tmp/state.err); then
+              break
+            fi
+            echo "Attempt $attempt failed reading sync-state.json: $(cat /tmp/state.err || true)"
+            sleep $((attempt * 2))
+          done
+          rm -f /tmp/state.err
+
+          if [ -z "$STATE_JSON" ]; then
+            echo "should_sync=true" >> "$GITHUB_OUTPUT"
+            echo "reason=state_unavailable" >> "$GITHUB_OUTPUT"
+            echo "### Check: state unavailable, falling back to full sync" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          LAST_SHA=$(printf '%s' "$STATE_JSON" | jq -r '.last_synced_upstream // empty')
+          if [ -z "$LAST_SHA" ]; then
+            echo "should_sync=true" >> "$GITHUB_OUTPUT"
+            echo "reason=no_recorded_sha" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          if [ "$REMOTE_SHA" = "$LAST_SHA" ]; then
+            echo "should_sync=false" >> "$GITHUB_OUTPUT"
+            echo "reason=up_to_date" >> "$GITHUB_OUTPUT"
+            echo "EARLY_EXIT: upstream=$REMOTE_SHA recorded=$LAST_SHA"
+            {
+              echo "### Check: up to date (early exit)"
+              echo "- Upstream HEAD: \`$REMOTE_SHA\`"
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          # Skip infra-only upstream commits without cloning or installing Node.
+          if COMPARE_JSON=$(gh api "repos/${UPSTREAM_REPO}/compare/${LAST_SHA}...${REMOTE_SHA}" 2>/tmp/compare.err); then
+            NON_INFRA=$(printf '%s' "$COMPARE_JSON" | jq -r '
+              if (.files | length) >= 300 or .status == "diverged" then
+                "FALLBACK_FULL"
+              else
+                [.files[].filename | select(
+                  (startswith(".github/") | not)
+                  and . != "README.md"
+                  and . != "NOTICE"
+                )] | length
+              end
+            ' 2>/dev/null || echo "FALLBACK_FULL")
+            if [ "$NON_INFRA" = "0" ]; then
+              echo "should_sync=false" >> "$GITHUB_OUTPUT"
+              echo "reason=infra_only" >> "$GITHUB_OUTPUT"
+              echo "EARLY_EXIT: infra-only diff $LAST_SHA..$REMOTE_SHA"
+              {
+                echo "### Check: infra-only upstream changes (early exit)"
+                echo "- Recorded: \`$LAST_SHA\`"
+                echo "- Upstream HEAD: \`$REMOTE_SHA\`"
+              } >> "$GITHUB_STEP_SUMMARY"
+              rm -f /tmp/compare.err
+              exit 0
+            fi
+          fi
+          rm -f /tmp/compare.err
+
+          echo "should_sync=true" >> "$GITHUB_OUTPUT"
+          echo "reason=upstream_advanced" >> "$GITHUB_OUTPUT"
+          echo "SYNC_NEEDED: $LAST_SHA -> $REMOTE_SHA"
+          {
+            echo "### Check: update detected"
+            echo "- Recorded: \`$LAST_SHA\`"
+            echo "- Upstream HEAD: \`$REMOTE_SHA\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
   sync:
     name: Sync LNReader upstream (Nox-wins)
+    needs: check
+    if: needs.check.outputs.should_sync == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    concurrency:
+      group: sync-upstream-lnreader
+      cancel-in-progress: false
     permissions:
       contents: write
       actions: write
@@ -45,7 +162,8 @@ jobs:
         with:
           ref: main
           fetch-depth: 0
-          persist-credentials: false
+          token: ${{ secrets.BOT_PAT || secrets.SYNC_PAT || github.token }}
+          persist-credentials: true
 
       - name: Validate authentication & push mode
         id: auth_probe
@@ -54,7 +172,7 @@ jobs:
         run: |
           if [ -z "$BOT_OR_SYNC_PAT" ]; then
             echo "has_pat=false" >> "$GITHUB_OUTPUT"
-            echo "::warning::Secret BOT_PAT/SYNC_PAT ausente em ProjectNox-org/novel-fonte-extensoes. O sync usará GITHUB_TOKEN + disparo explícito de build_push.yml, mas a publicação cross-repo em ProjectNox-org/novel-extensoes exige BOT_PAT ou SYNC_PAT."
+            echo "::warning::Secret BOT_PAT/SYNC_PAT ausente em ProjectNox-org/novel-fonte-extensoes. O sync usará GITHUB_TOKEN + disparo explícito de build_push.yml; publicação cross-repo depende de publish_from_source.yml em ProjectNox-org/novel-extensoes."
             exit 0
           fi
 
@@ -71,77 +189,24 @@ jobs:
           echo "has_pat=true" >> "$GITHUB_OUTPUT"
           echo "✅ PAT cross-repo validado (HTTP $AUTH_STATUS). Push automático em main acionará build_push.yml."
 
-      - name: Watchdog guard & mode detection
-        id: guard
-        env:
-          GITHUB_EVENT_NAME: ${{ github.event_name }}
-          TRIGGER_SOURCE: ${{ github.event.inputs.trigger_source || 'manual' }}
-          CURRENT_RUN_ID: ${{ github.run_id }}
-        run: python3 .github/scripts/pulse_guard.py --repo "${{ github.repository }}" --defer-transient watchdog-check
-
-      - name: Self-heal stale queued runs
-        if: steps.guard.conclusion == 'success'
-        env:
-          CURRENT_RUN_ID: ${{ github.run_id }}
-        run: |
-          python3 - <<'PY'
-          import datetime as dt
-          import json
-          import os
-          import subprocess
-          import sys
-
-          repo = os.environ.get("GH_REPO") or os.environ["GITHUB_REPOSITORY"]
-          current = str(os.environ.get("CURRENT_RUN_ID", "0"))
-          listed = subprocess.run(
-              [
-                  "gh", "run", "list", "--workflow", "sync_upstream.yml",
-                  "--json", "databaseId,status,createdAt", "-L", "50",
-              ],
-              capture_output=True,
-              text=True,
-          )
-          if listed.returncode != 0:
-              print(f"::warning::Self-heal could not list runs: {listed.stderr.strip()}")
-              sys.exit(0)
-
-          now = dt.datetime.now(dt.timezone.utc)
-          for run in json.loads(listed.stdout or "[]"):
-              if str(run.get("status", "")).lower() != "queued":
-                  continue
-              rid = str(run.get("databaseId"))
-              if rid == current:
-                  continue
-              created = str(run.get("createdAt", "")).replace("Z", "+00:00")
-              try:
-                  age = (now - dt.datetime.fromisoformat(created)).total_seconds()
-              except ValueError:
-                  continue
-              if age <= 30 * 60:
-                  continue
-              cancel = subprocess.run(
-                  [
-                      "gh", "api", "-X", "POST",
-                      f"repos/{repo}/actions/runs/{rid}/cancel",
-                  ],
-                  capture_output=True,
-                  text=True,
-              )
-              if cancel.returncode == 0:
-                  print(f"CANCELLED_STALE_QUEUED run={rid} age={int(age)}s")
-              else:
-                  print(f"::warning::Could not cancel stale queued run {rid}: {cancel.stderr.strip()}")
-          PY
-
       - name: Check for upstream updates
-        if: steps.guard.conclusion == 'success' && steps.guard.outputs.should_run_sync == 'true'
         id: check_upstream
         env:
           FORCE_SYNC: ${{ github.event.inputs.force || 'false' }}
         run: |
+          set -euo pipefail
           git config remote.origin.fetch "+refs/heads/*:refs/remotes/origin/*"
-          git fetch origin
-          git fetch https://github.com/LNReader/lnreader-plugins.git master:refs/remotes/upstream/master
+          for attempt in 1 2 3; do
+            if git fetch --prune origin && git fetch --force --no-tags https://github.com/LNReader/lnreader-plugins.git +refs/heads/master:refs/remotes/upstream/master; then
+              break
+            fi
+            if [ "$attempt" -eq 3 ]; then
+              echo "::error::Failed to fetch origin/upstream after 3 attempts."
+              exit 1
+            fi
+            echo "Transient git fetch error (attempt $attempt); retrying in $((attempt * 5))s..."
+            sleep $((attempt * 5))
+          done
 
           if [ "$FORCE_SYNC" = "true" ]; then
             echo "Forced sync via input. Proceeding with sync."
@@ -166,35 +231,28 @@ jobs:
           fi
 
       - name: Setup Node.js
-        if: steps.guard.conclusion == 'success' && steps.guard.outputs.should_run_sync == 'true' && steps.check_upstream.outputs.has_changes == 'true'
+        if: steps.check_upstream.outputs.has_changes == 'true'
         uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
         with:
           node-version: '24'
 
       - name: Install production dependencies
-        if: steps.guard.conclusion == 'success' && steps.guard.outputs.should_run_sync == 'true' && steps.check_upstream.outputs.has_changes == 'true'
+        if: steps.check_upstream.outputs.has_changes == 'true'
         run: npm ci --omit=dev --ignore-scripts
 
       - name: Run sync regression & unit suite
-        if: steps.guard.conclusion == 'success' && steps.guard.outputs.should_run_sync == 'true' && steps.check_upstream.outputs.has_changes == 'true'
+        if: steps.check_upstream.outputs.has_changes == 'true'
         run: python3 .github/scripts/test_sync_upstream.py
 
       - name: Sync upstream (Nox-wins)
         id: sync
-        if: steps.guard.conclusion == 'success' && steps.guard.outputs.should_run_sync == 'true' && steps.check_upstream.outputs.has_changes == 'true'
+        if: steps.check_upstream.outputs.has_changes == 'true'
         env:
           FORCE_SYNC: ${{ github.event.inputs.force || 'false' }}
           PUSH_TOKEN: ${{ secrets.BOT_PAT || secrets.SYNC_PAT || github.token }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-
-          AUTH_B64=$(printf 'x-access-token:%s' "$PUSH_TOKEN" | base64 | tr -d '\n')
-          git config --local "http.https://github.com/.extraheader" "AUTHORIZATION: basic $AUTH_B64"
-          cleanup_git_auth() {
-            git config --local --unset-all "http.https://github.com/.extraheader" 2>/dev/null || true
-          }
-          trap cleanup_git_auth EXIT
 
           EXTRA_ARGS=""
           if [ "$FORCE_SYNC" = "true" ]; then
@@ -239,11 +297,13 @@ jobs:
           set -euo pipefail
           gh workflow run build_push.yml -R "${{ github.repository }}" --ref main
 
-      - name: Log sync & lag diagnostics
-        if: always() && steps.guard.conclusion == 'success' && steps.guard.outputs.should_run_sync == 'true'
+      - name: Summary & lag diagnostics
+        if: always()
+        env:
+          CHECK_REASON: ${{ needs.check.outputs.reason }}
         run: |
           python3 - <<'PY'
-          import json, subprocess, datetime as dt
+          import json, os, subprocess, datetime as dt
           from pathlib import Path
           state = json.loads(Path(".github/sync-state.json").read_text())
           conflicts = json.loads(Path(".github/sync-conflicts.json").read_text())
@@ -259,21 +319,11 @@ jobs:
           print(f"DIAG_PENDING_COMMITS={pending}")
           print(f"DIAG_UPSTREAM_LAG_MIN={lag_min}")
           print(f"DIAG_ISOLATED_CONFLICTS={len(conflicts)}")
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as f:
+              f.write("### Sync Upstream (LNReader)\n")
+              f.write(f"- Check reason: `{os.environ.get('CHECK_REASON', '')}`\n")
+              f.write(f"- Last synced: `{last_sha[:12]}`\n")
+              f.write(f"- Upstream HEAD: `{up_sha[:12]}`\n")
+              f.write(f"- Pending commits: `{pending}` (lag {lag_min} min)\n")
+              f.write(f"- Isolated conflicts: `{len(conflicts)}`\n")
           PY
-
-      - name: Trigger next check (continuous self-healing heartbeat)
-        if: always() && !cancelled() && steps.guard.conclusion == 'success'
-        env:
-          GITHUB_EVENT_NAME: ${{ github.event_name }}
-          TRIGGER_SOURCE: ${{ github.event.inputs.trigger_source || 'manual' }}
-          CURRENT_RUN_ID: ${{ github.run_id }}
-          HAS_CHANGES: ${{ steps.check_upstream.outputs.has_changes || 'false' }}
-          SHOULD_PULSE: ${{ steps.sync.outputs.should_pulse || 'false' }}
-          SYNC_CONCLUSION: ${{ steps.sync.conclusion }}
-        run: |
-          # Back off after a failed sync instead of breaking the 24/7 chain.
-          PULSE_SLEEP=120
-          if [ "$SYNC_CONCLUSION" != "success" ]; then
-            PULSE_SLEEP=900
-          fi
-          python3 .github/scripts/pulse_guard.py --repo "${{ github.repository }}" --defer-transient pulse-dispatch --sleep-seconds "$PULSE_SLEEP" --idle-sleep-seconds 840

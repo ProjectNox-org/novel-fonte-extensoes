@@ -1,10 +1,10 @@
 name: Sync Supervisor
 
-# GitHub-native recovery: revives the self-dispatch chain when a sync run
-# completes without leaving a successor (dispatch failures, rate limits, crashes).
+# Hourly janitor: cancels stale queued/in_progress sync runs that could block
+# subsequent scheduled runs from starting.
 on:
   schedule:
-    - cron: '10,40 * * * *'
+    - cron: '29 * * * *'
   workflow_dispatch:
 
 permissions:
@@ -16,43 +16,28 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  revive:
+  cleanup:
     runs-on: ubuntu-latest
-    timeout-minutes: 6
+    timeout-minutes: 5
     steps:
-      - name: Revive sync chain if no successor exists
+      - name: Cancel stale sync runs
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          sleep 25
           now=$(date +%s)
-          # Cancel stale runs that would otherwise block recovery forever.
+          cancelled=0
           for st in queued in_progress; do
-            gh run list -R "$REPO" --workflow sync_upstream.yml --status "$st" -L 20 --json databaseId,createdAt \
-              --jq '.[] | "\(.databaseId) \(.createdAt)"' | while read -r rid created; do
-                age=$(( now - $(date -d "$created" +%s) ))
-                if { [ "$st" = queued ] && [ "$age" -gt 5400 ]; } || { [ "$st" = in_progress ] && [ "$age" -gt 9000 ]; }; then
-                  echo "STALE_$st run=$rid age=${age}s -> cancel"
-                  gh run cancel "$rid" -R "$REPO" || true
-                fi
-              done
+            while read -r rid created; do
+              [ -z "${rid:-}" ] && continue
+              age=$(( now - $(date -d "$created" +%s) ))
+              if { [ "$st" = queued ] && [ "$age" -gt 5400 ]; } || { [ "$st" = in_progress ] && [ "$age" -gt 9000 ]; }; then
+                echo "STALE_$st run=$rid age=${age}s -> cancel"
+                gh run cancel "$rid" -R "$REPO" || true
+                cancelled=$((cancelled + 1))
+              fi
+            done < <(gh run list -R "$REPO" --workflow sync_upstream.yml --status "$st" -L 20 --json databaseId,createdAt --jq '.[] | "\(.databaseId) \(.createdAt)"')
           done
-          sleep 5
-          q=$(gh run list -R "$REPO" --workflow sync_upstream.yml --status queued -L 20 --json databaseId --jq length)
-          r=$(gh run list -R "$REPO" --workflow sync_upstream.yml --status in_progress -L 20 --json databaseId --jq length)
-          active=$((q + r))
-          if [ "$active" -gt 0 ]; then
-            echo "ACTIVE=$active successor already present; nothing to do."
-            exit 0
-          fi
-          last=$(gh run list -R "$REPO" --workflow sync_upstream.yml -L1 --json conclusion,createdAt --jq '.[0]')
-          conc=$(printf '%s' "$last" | jq -r '.conclusion // "unknown"')
-          created=$(printf '%s' "$last" | jq -r '.createdAt')
-          age=$(( $(date +%s) - $(date -d "$created" +%s) ))
-          echo "LAST conclusion=$conc age=${age}s"
-          if [ "$conc" = "failure" ] || [ "$conc" = "cancelled" ] || [ "$age" -gt 2700 ]; then
-            gh workflow run sync_upstream.yml -R "$REPO" 
-            echo "REVIVED sync chain (conclusion=$conc age=${age}s)"
-          fi
+          echo "### Sync Supervisor" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Stale runs cancelled: \`$cancelled\`" >> "$GITHUB_STEP_SUMMARY"
