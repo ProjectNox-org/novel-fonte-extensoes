@@ -77,7 +77,7 @@ class FuckNovelpia implements Plugin.PluginBase {
   name = 'FuckNovelpia';
   icon = 'src/en/fucknovelpia/icon.png';
   site = 'https://fucknovelpia.com/';
-  version = '1.1.8';
+  version = '1.1.9';
   lastChapterFetchAt = 0;
 
   sleep(ms: number): Promise<void> {
@@ -435,19 +435,28 @@ class FuckNovelpia implements Plugin.PluginBase {
     // The reader markup was renamed in the redesign and chapter.php sits behind
     // a Cloudflare managed challenge, so the container is looked up by trying
     // the known wrappers instead of trusting a single class name.
-    const candidates = [
-      '.reader',
-      '#chapter-content',
-      '.chapter-content',
-      '.chapter-body',
-      'article.chapter',
-      '#content',
-      'main article',
+    // Dedicated reader wrappers accept short and image-only chapters (after
+    // stripping nav/scripts/styles); generic fallbacks require substantial text
+    // or images to avoid treating an error/banner container as a chapter.
+    const candidates: { selector: string; minText: number }[] = [
+      { selector: '.reader', minText: 0 },
+      { selector: '#chapter-content', minText: 0 },
+      { selector: '.chapter-content', minText: 0 },
+      { selector: '.chapter-body', minText: 0 },
+      { selector: 'article.chapter', minText: 0 },
+      { selector: '#content', minText: 200 },
+      { selector: 'main article', minText: 200 },
     ];
     let chapter = $();
-    for (const selector of candidates) {
+    for (const { selector, minText } of candidates) {
       const found = $(selector).first();
-      if (found.length && found.text().trim().length > 200) {
+      if (!found.length) continue;
+      found.find('.reader-nav').remove();
+      found.find('script').remove();
+      found.find('style').remove();
+      const textLen = found.text().trim().length;
+      const hasImages = found.find('img').length > 0;
+      if (hasImages || (textLen > 0 && textLen >= minText)) {
         chapter = found;
         break;
       }
@@ -459,11 +468,6 @@ class FuckNovelpia implements Plugin.PluginBase {
     if (!chapter.length) {
       throw pluginError(ERROR_MESSAGES.EmptyContent, CHAPTER_WEBVIEW_HINT);
     }
-
-    // Remove things that aren't part of the chapter
-    chapter.find('.reader-nav').remove();
-    chapter.find('script').remove();
-    chapter.find('style').remove();
 
     const html = chapter.html()?.replace(/&nbsp;/g, ' ') ?? '';
     if (!chapter.text().trim() && !chapter.find('img').length) {
@@ -551,7 +555,7 @@ class FuckNovelpia implements Plugin.PluginBase {
     },
     read_only: {
       label: 'Read Mode',
-      value: 'and',
+      value: 'any',
       options: [
         { label: 'Any', value: 'any' },
         { label: 'Read Only', value: 'yes' },
