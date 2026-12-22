@@ -31,6 +31,7 @@ jobs:
     timeout-minutes: 30
     permissions:
       contents: read
+      issues: write
     env:
       PYTHONDONTWRITEBYTECODE: '1'
       USER_CONTENT_BASE: https://raw.githubusercontent.com/ProjectNox-org/novel-extensoes/repo
@@ -65,10 +66,29 @@ jobs:
       - name: Install production dependencies
         run: npm ci --omit=dev --ignore-scripts
 
-      - name: Compile LNReader TypeScript plugins & generate manifests
+      - name: Compile LNReader TypeScript plugins & generate manifests (isolated)
+        id: build_novel
         run: |
-          npm run build:full
+          python3 .github/scripts/ci_guard.py build-novel-isolated \
+            --repo-root . \
+            --out "$RUNNER_TEMP/failed-modules-novel.json"
           node ./scripts/copy-legacy-plugin-path.js
+
+      - name: Evaluate CI Guard circuit breaker
+        id: ci_guard
+        run: |
+          TOTAL_COUNT="$(python3 -c 'import json; print(len(json.load(open(".dist/plugins.min.json"))))' 2>/dev/null || echo 1)"
+          FAILED_IN_REPORT="$(python3 -c 'import json, os; d=json.load(open(os.environ["RUNNER_TEMP"]+"/failed-modules-novel.json")); print(len(d.get("failures", [])))')"
+          EST_TOTAL=$((TOTAL_COUNT + FAILED_IN_REPORT))
+          python3 .github/scripts/ci_guard.py aggregate-and-check \
+            --reports-dir "$RUNNER_TEMP" \
+            --pattern "failed-modules-novel.json" \
+            --total-count "$EST_TOTAL" \
+            --expected-built 1 \
+            --actual-built "$TOTAL_COUNT" \
+            --max-abs 5 \
+            --max-pct 5.0 \
+            --out "$RUNNER_TEMP/ci-guard-report.json"
 
       - name: Validate built catalog & Protobuf parity tests
         run: |
@@ -106,9 +126,22 @@ jobs:
           PUSH_DIST: 'true'
           SOURCE_SHA: ${{ github.sha }}
           NOX_PUBLISH_PYTHON: ${{ runner.temp }}/nox-publish-venv/bin/python
+          FAILED_MODULES_JSON: ${{ steps.ci_guard.outputs.failed_modules || '[]' }}
         run: |
           git -C dist-repo config user.name "github-actions[bot]"
           git -C dist-repo config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
           export DIST_REPO_DIR="$PWD/dist-repo"
           node .github/scripts/publish_dist.mjs
+
+      - name: Sync deduplicated CI broken-extension issue
+        if: always() && steps.ci_guard.outcome != 'skipped'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ -f "$RUNNER_TEMP/ci-guard-report.json" ]; then
+            python3 .github/scripts/ci_guard.py sync-issue \
+              --report "$RUNNER_TEMP/ci-guard-report.json" \
+              --repo-root . \
+              --shared-paths "src/libs,plugins/multisrc"
+          fi

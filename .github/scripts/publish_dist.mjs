@@ -102,7 +102,63 @@ function writeSummary(count, changed, commitSha, sourceCommit) {
   fs.appendFileSync(summaryPath, lines.join(''));
 }
 
+function preserveFailedPluginsFromDist() {
+  const raw = (process.env.FAILED_MODULES_JSON || '[]').trim() || '[]';
+  const failedUnits = JSON.parse(raw).filter(v => typeof v === 'string' && v.trim());
+  if (failedUnits.length === 0) return [];
+
+  const prevMinPath = path.join(DIST_REPO_DIR, '.dist', 'plugins.min.json');
+  if (!fs.existsSync(prevMinPath)) {
+    throw new Error('Cannot preserve failed plugins: previous .dist/plugins.min.json missing in DIST_REPO_DIR.');
+  }
+  const prevEntries = JSON.parse(fs.readFileSync(prevMinPath, 'utf8'));
+  const failedJsSuffixes = new Set(
+    failedUnits.map(unit => {
+      const clean = unit.replace(/^plugins\//, '').replace(/\.ts$/, '.js');
+      return `/.js/src/plugins/${clean}`;
+    }),
+  );
+
+  const curMinPath = path.join(SRC_ROOT, '.dist', 'plugins.min.json');
+  const curFullPath = path.join(SRC_ROOT, '.dist', 'plugins.json');
+  const curEntries = JSON.parse(fs.readFileSync(curMinPath, 'utf8'));
+  const existingIds = new Set(curEntries.map(e => e.id));
+  const preserved = [];
+
+  for (const prev of prevEntries) {
+    const url = String(prev.url || '');
+    const matched = [...failedJsSuffixes].some(suffix => url.endsWith(suffix));
+    if (!matched || existingIds.has(prev.id)) continue;
+
+    // Copy previous JS artifact back into SRC_ROOT so assertValidManifest & staging stay 100% consistent
+    if (url.startsWith(EXPECTED_RAW_PREFIX)) {
+      const rel = url.slice(EXPECTED_RAW_PREFIX.length);
+      const prevFile = path.join(DIST_REPO_DIR, rel);
+      const dstFile = path.join(SRC_ROOT, rel);
+      if (fs.existsSync(prevFile)) {
+        fs.mkdirSync(path.dirname(dstFile), { recursive: true });
+        fs.copyFileSync(prevFile, dstFile);
+      } else {
+        throw new Error(`Cannot preserve failed plugin ${prev.id}: previous asset missing: ${rel}`);
+      }
+    }
+    curEntries.push(prev);
+    existingIds.add(prev.id);
+    preserved.push(prev.id);
+    console.log(`PRESERVED_FAILED_PLUGIN=${prev.id}`);
+  }
+
+  curEntries.sort((a, b) => {
+    if (a.lang === b.lang) return String(a.id).localeCompare(String(b.id));
+    return 0;
+  });
+  fs.writeFileSync(curMinPath, JSON.stringify(curEntries));
+  fs.writeFileSync(curFullPath, JSON.stringify(curEntries, null, '\t'));
+  return preserved;
+}
+
 function main() {
+  preserveFailedPluginsFromDist();
   const { count } = assertValidManifest();
 
   // Stage compiled plugins, manifests, icons, and counter badge cleanly.
