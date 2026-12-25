@@ -26,3 +26,7 @@ plugins/english/fucknovelpia.ts
 package.json
 package-lock.json
 pnpm-lock.yaml
+vendor/cheerio-select
+tsconfig.production.json
+vite.config.ts
+src/lib/fetch.ts

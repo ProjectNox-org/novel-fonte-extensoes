@@ -111,8 +111,17 @@ export const fetchFile = async function (url: string, init?: FetchInit) {
     const res = await fetch(url, init as RequestInit);
     if (!res.ok) return '';
     const arrayBuffer = await res.arrayBuffer();
-    return Buffer.from(arrayBuffer).toString('base64');
-  } catch (e) {
+    if (typeof Buffer !== 'undefined') {
+      return Buffer.from(arrayBuffer).toString('base64');
+    }
+    const bytes = new Uint8Array(arrayBuffer);
+    let binary = '';
+    const chunkSize = 0x8000;
+    for (let i = 0; i < bytes.length; i += chunkSize) {
+      binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
+    }
+    return btoa(binary);
+  } catch {
     return '';
   }
 };
@@ -138,7 +147,7 @@ export const fetchText = async function (
     const arrayBuffer = await res.arrayBuffer();
     const decoder = new TextDecoder(encoding);
     return decoder.decode(arrayBuffer);
-  } catch (e) {
+  } catch {
     return '';
   }
 };
