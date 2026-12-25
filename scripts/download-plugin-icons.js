@@ -1,7 +1,7 @@
 // /* global Buffer */
 import * as fs from 'fs';
 import * as path from 'path';
-import sizeOf from 'image-size';
+import { imageSize as sizeOf } from 'image-size';
 
 const size = 96;
 const minSize = 16;

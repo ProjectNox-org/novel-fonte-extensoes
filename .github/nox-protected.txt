@@ -21,3 +21,8 @@ README.md
 
 # Local Nox fixes preserved across upstream sync
 plugins/english/fucknovelpia.ts
+
+# Lockfiles and dependency pins managed by Project Nox security audits
+package.json
+package-lock.json
+pnpm-lock.yaml

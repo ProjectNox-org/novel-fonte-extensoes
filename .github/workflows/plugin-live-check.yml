@@ -2,7 +2,7 @@ name: Plugin Live Check
 
 on:
   pull_request:
-    branches: [master]
+    branches: [main]
   workflow_dispatch:
     inputs:
       plugin_path:
@@ -24,14 +24,14 @@ jobs:
 
     steps:
       - name: Checkout Repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
 
       - name: Get Changed Plugin Files
         id: changed-files
         if: github.event_name == 'pull_request'
-        uses: tj-actions/changed-files@v45
+        uses: tj-actions/changed-files@9426d40962ed5378910ee2e21d5f8c6fcbf2dd96 # v47.0.6
         with:
           files: |
             plugins/**/*.ts
@@ -43,16 +43,20 @@ jobs:
       - name: Determine Targets
         id: targets
         if: github.event_name == 'workflow_dispatch' || steps.changed-files.outputs.any_changed == 'true'
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_PLUGIN_PATH: ${{ inputs.plugin_path }}
+          CHANGED_FILES: ${{ steps.changed-files.outputs.all_changed_files }}
         run: |
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            echo "files=${{ inputs.plugin_path }}" >> "$GITHUB_OUTPUT"
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            printf 'files=%s\n' "$INPUT_PLUGIN_PATH" >> "$GITHUB_OUTPUT"
           else
-            echo "files=${{ steps.changed-files.outputs.all_changed_files }}" >> "$GITHUB_OUTPUT"
+            printf 'files=%s\n' "$CHANGED_FILES" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Setup Node.js
         if: steps.targets.outputs.files != ''
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '20'
           cache: 'npm'
@@ -70,9 +74,12 @@ jobs:
       - name: Run Live Check
         id: live-check
         if: steps.targets.outputs.files != ''
+        env:
+          TARGET_FILES: ${{ steps.targets.outputs.files }}
         run: |
           set +e
-          node scripts/live-check-plugin.js ${{ steps.targets.outputs.files }} > live-check-output.txt 2>&1
+          read -r -a targets <<< "$TARGET_FILES"
+          node scripts/live-check-plugin.js "${targets[@]}" > live-check-output.txt 2>&1
           echo "exit_code=$?" >> "$GITHUB_OUTPUT"
           cat live-check-output.txt
           if grep -q '^## Plugin Live Check$' live-check-output.txt; then

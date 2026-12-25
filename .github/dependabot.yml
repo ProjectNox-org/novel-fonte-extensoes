@@ -23,3 +23,43 @@ updates:
     labels:
       - "dependencies"
       - "github-actions"
+
+  - package-ecosystem: "npm"
+    directory: "/"
+    cooldown:
+      default-days: 7
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "04:00"
+      timezone: "America/Sao_Paulo"
+    open-pull-requests-limit: 3
+    groups:
+      npm-dev-minor-patch:
+        dependency-type: "development"
+        update-types:
+          - "minor"
+          - "patch"
+      npm-prod-patch:
+        dependency-type: "production"
+        update-types:
+          - "patch"
+    ignore:
+      - dependency-name: "vite"
+        versions:
+          - ">= 7.0.0"
+      - dependency-name: "eslint"
+        versions:
+          - ">= 9.0.0"
+      - dependency-name: "react"
+        versions:
+          - ">= 19.0.0"
+      - dependency-name: "react-dom"
+        versions:
+          - ">= 19.0.0"
+      - dependency-name: "typescript"
+        versions:
+          - ">= 6.0.0"
+    labels:
+      - "dependencies"
+      - "npm"

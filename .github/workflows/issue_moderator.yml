@@ -20,7 +20,7 @@ jobs:
       actions: write
     steps:
       - name: Moderate Issues
-        uses: tachiyomiorg/issue-moderator-action@v2
+        uses: tachiyomiorg/issue-moderator-action@32a31ab12ad6e68ebf4c65408f47bef132d4fd3c # v2.6.1
         with:
           repo-token: ${{ secrets.GITHUB_TOKEN }}
           duplicate-label: duplicate
