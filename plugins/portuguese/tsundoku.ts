@@ -7,9 +7,27 @@ import { Filters, FilterTypes } from '@libs/filterInputs';
 class TsundokuPlugin implements Plugin.PluginBase {
   id = 'tsundoku';
   name = 'Tsundoku Traduções';
-  version = '1.0.3';
+  version = '1.0.4';
   icon = 'src/pt-br/tsundoku/icon.png';
   site = 'https://tsundoku.com.br';
+
+  extractInfoField(loadedCheerio: CheerioAPI, labels: string[]): string {
+    const labelSet = new Set(labels.map(label => label.toLowerCase()));
+    const match = loadedCheerio('.tsinfo .imptdt')
+      .toArray()
+      .find(ele => {
+        const text = loadedCheerio(ele).text().replace(/\s+/g, ' ').trim();
+        const firstWord = text.split(' ')[0]?.replace(/:$/, '').toLowerCase();
+        return Boolean(firstWord && labelSet.has(firstWord));
+      });
+    if (!match) return '';
+    const el = loadedCheerio(match);
+    const italic = el.find('i').first().text().trim();
+    if (italic) return italic;
+    const raw = el.text().replace(/\s+/g, ' ').trim();
+    const pattern = new RegExp(`^(?:${labels.join('|')})\\s*:?\\s*`, 'i');
+    return raw.replace(pattern, '').trim();
+  }
 
   parseDate(date: string): string | null {
     const match = date.trim().match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
@@ -95,20 +113,11 @@ class TsundokuPlugin implements Plugin.PluginBase {
       chapters: [],
     };
 
-    novel.author = loadedCheerio('.tsinfo .imptdt:contains("Autor")')
-      .text()
-      .replace('Autor ', '')
-      .trim();
+    novel.author = this.extractInfoField(loadedCheerio, ['Author', 'Autor']);
 
-    novel.artist = loadedCheerio('.tsinfo .imptdt:contains("Artista")')
-      .text()
-      .replace('Artista ', '')
-      .trim();
+    novel.artist = this.extractInfoField(loadedCheerio, ['Artist', 'Artista']);
 
-    novel.status = loadedCheerio('.tsinfo .imptdt:contains("Status")')
-      .text()
-      .replace('Status ', '')
-      .trim();
+    novel.status = this.extractInfoField(loadedCheerio, ['Status']);
 
     novel.genres = loadedCheerio('.mgen a')
       .map((_, ex) => loadedCheerio(ex).text())
