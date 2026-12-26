@@ -4,38 +4,81 @@ import { Plugin } from '@/types/plugin';
 import { Filters } from '@libs/filterInputs';
 
 type BloggerEntry = {
-  title: { $t: string };
-  link: { rel: string; href: string }[];
-  media$thumbnail?: { url: string };
+  title?: { $t: string };
+  link?: { rel: string; href: string }[];
+  media$thumbnail?: { url?: string };
+  published?: { $t: string };
   updated?: { $t: string };
   content?: { $t: string };
+  category?: { term?: string }[];
 };
 
 class BlogDoAnonNovelsPlugin implements Plugin.PluginBase {
   id = 'blogdoamonnovels';
   name = 'Blog do Amon Novels';
-  version = '1.0.2';
+  version = '1.0.3';
   icon = 'src/pt-br/blogdoamonnovels/icon.png';
   site = 'https://www.blogdoamonnovels.com';
+
+  private normalizePath(urlOrPath: string): string {
+    return urlOrPath
+      .replace(this.site, '')
+      .split(/[?#]/)[0]
+      .replace(/\/+$/, '');
+  }
+
+  private extractChapterCategory(
+    loadedCheerio: ReturnType<typeof parseHTML>,
+  ): string | undefined {
+    const legacyCat = loadedCheerio('#clwd').text().split("'")[1]?.trim();
+    if (legacyCat) return legacyCat;
+
+    const dataLabel = loadedCheerio('#nextPrevJSbottom')
+      .attr('data-label')
+      ?.trim();
+    if (dataLabel) return dataLabel;
+
+    let scriptCat: string | undefined;
+    loadedCheerio('script').each((_, el) => {
+      if (scriptCat) return;
+      const scriptText = loadedCheerio(el).html() || '';
+      if (
+        !scriptText.includes('lista-capitulos') &&
+        !scriptText.includes('carregarCapitulos') &&
+        !scriptText.includes('feeds/posts/')
+      ) {
+        return;
+      }
+      const match = scriptText.match(
+        /(?:const|let|var)\s+categoria\s*=\s*(['"])([^'"]+)\1/,
+      );
+      const value = match?.[2]?.trim();
+      if (value) {
+        scriptCat = value;
+      }
+    });
+
+    return scriptCat;
+  }
 
   parseNovels(json: string) {
     const novels: Plugin.NovelItem[] = [];
 
     const result = JSON.parse(json);
 
-    if (!('entry' in result.feed)) {
+    if (!result?.feed || !Array.isArray(result.feed.entry)) {
       return novels;
     }
 
     result.feed.entry.forEach((n: BloggerEntry) => {
-      const novelName: string = n.title.$t;
+      const novelName: string = n.title?.$t?.trim() || '';
 
-      const novelUrl = n.link.find(
+      const novelUrl = n.link?.find(
         (t: { rel: string }) => 'alternate' == t.rel,
       )?.href;
-      if (!novelUrl) return;
+      if (!novelUrl || !novelName) return;
 
-      const coverUrl = n.media$thumbnail?.url.replace('/s72-c/', '/w340/');
+      const coverUrl = n.media$thumbnail?.url?.replace('/s72-c/', '/w340/');
 
       const novel = {
         name: novelName,
@@ -67,10 +110,11 @@ class BlogDoAnonNovelsPlugin implements Plugin.PluginBase {
     const novels: Plugin.NovelItem[] = [];
 
     loadedCheerio('.PopularPosts article').each((idx, ele) => {
+      if (!loadedCheerio(ele).find('.item-thumbnail').length) return;
       const novelName = loadedCheerio(ele).find('h3 a').text().trim();
       const novelUrl = loadedCheerio(ele).find('h3 a').attr('href');
       const coverUrl = loadedCheerio(ele).find('img').attr('src');
-      if (!novelUrl) return;
+      if (!novelUrl || !novelName) return;
 
       const novel = {
         name: novelName,
@@ -91,7 +135,10 @@ class BlogDoAnonNovelsPlugin implements Plugin.PluginBase {
 
     const novel: Plugin.SourceNovel = {
       path: novelPath,
-      name: loadedCheerio('[itemprop="name"]').text() || 'Untitled',
+      name:
+        loadedCheerio('h1[itemprop="name"]').first().text().trim() ||
+        loadedCheerio('[itemprop="name"]').first().text().trim() ||
+        'Untitled',
       cover: loadedCheerio('img[itemprop="image"]').attr('src'),
       summary: loadedCheerio('#synopsis')
         .find('br')
@@ -103,14 +150,16 @@ class BlogDoAnonNovelsPlugin implements Plugin.PluginBase {
     };
 
     novel.author = loadedCheerio('#extra-info dl:contains("Autor") dd')
+      .first()
       .text()
       .trim();
 
     novel.artist = loadedCheerio('#extra-info dl:contains("Artista") dd')
+      .first()
       .text()
       .trim();
 
-    novel.status = loadedCheerio('[data-status]').text().trim();
+    novel.status = loadedCheerio('[data-status]').first().text().trim();
 
     novel.genres = loadedCheerio('dt:contains("Gênero:")')
       .parent()
@@ -119,7 +168,7 @@ class BlogDoAnonNovelsPlugin implements Plugin.PluginBase {
       .toArray()
       .join(',');
 
-    const cat = loadedCheerio('#clwd').text().split("'")[1];
+    const cat = this.extractChapterCategory(loadedCheerio);
 
     if (!cat) {
       const chapters: Plugin.ChapterItem[] = [];
@@ -137,7 +186,7 @@ class BlogDoAnonNovelsPlugin implements Plugin.PluginBase {
 
       novel.chapters = chapters.reverse().map((c, i) => ({
         ...c,
-        name: c.name + ` - Ch. ${i + 1}`,
+        name: c.name ? `${c.name} - Ch. ${i + 1}` : `Capítulo ${i + 1}`,
         chapterNumber: i + 1,
       }));
 
@@ -155,61 +204,96 @@ class BlogDoAnonNovelsPlugin implements Plugin.PluginBase {
     }
 
     const maxResults = 150;
+    const maxPages = 50;
     let startIndex = 1;
-    let length = 0;
+    let totalResults = 0;
+    let pageCount = 0;
+    const normalizedNovelPath = this.normalizePath(novelPath);
+    const seenPaths = new Set<string>();
 
     const chapters: Plugin.ChapterItem[] = [];
-    do {
-      const jsonUrl = `${this.site}/feeds/posts/default/-/${cat}?alt=json&start-index=${startIndex}&max-results=${maxResults}`;
+    while (pageCount < maxPages) {
+      pageCount++;
+      const jsonUrl = `${this.site}/feeds/posts/summary/-/${encodeURIComponent(cat)}?alt=json&orderby=published&start-index=${startIndex}&max-results=${maxResults}`;
       const bodyResponse = await fetchApi(jsonUrl).then(result =>
         result.text(),
       );
 
       const result = JSON.parse(bodyResponse);
+      const entries: BloggerEntry[] | undefined = result?.feed?.entry;
 
-      if (!('entry' in result.feed)) {
+      if (!Array.isArray(entries) || entries.length === 0) {
         break;
       }
 
-      result.feed.entry.forEach((n: BloggerEntry) => {
-        let chapterName: string = n.title.$t;
+      const parsedTotal = parseInt(
+        result.feed?.openSearch$totalResults?.$t || '0',
+        10,
+      );
+      if (parsedTotal > 0) {
+        totalResults = parsedTotal;
+      }
 
-        // Skip self
-        if (chapterName === novel.name) {
+      entries.forEach((n: BloggerEntry) => {
+        const titleText = (n.title?.$t || '').trim();
+        const chapterUrl = n.link?.find(
+          (t: { rel: string }) => 'alternate' == t.rel,
+        )?.href;
+        if (!chapterUrl) return;
+
+        const chapterPath = chapterUrl.replace(this.site, '');
+        const normalizedChapterPath = this.normalizePath(chapterPath);
+
+        // Skip self / series index post
+        if (
+          normalizedChapterPath === normalizedNovelPath ||
+          n.category?.some(c => c.term === 'Series') ||
+          (titleText && titleText === novel.name)
+        ) {
           return;
         }
 
-        // const chapterNumber: number = parseFloat(chapterName.split(' ', 2)[1]);
-        const chapterUrl = n.link.find(
-          (t: { rel: string }) => 'alternate' == t.rel,
-        )?.href;
-        const releaseTime = n.updated ? new Date(n.updated.$t) : null;
-        if (!chapterUrl) return;
+        if (seenPaths.has(normalizedChapterPath)) {
+          return;
+        }
+        seenPaths.add(normalizedChapterPath);
 
-        if (n.content && n.content.$t) {
+        let chapterName = titleText;
+        if (!chapterName && n.content?.$t) {
           try {
             const dom = parseHTML(n.content.$t);
-            chapterName = dom('.conteudo_teste center h1').text().trim();
-          } catch (error) {
+            chapterName = dom('.conteudo_teste center h1')
+              .first()
+              .text()
+              .trim();
+          } catch {
             /* empty */
           }
         }
 
+        const dateStr = n.published?.$t || n.updated?.$t;
+        const parsedDate = dateStr ? new Date(dateStr) : null;
+        const releaseTime =
+          parsedDate && !Number.isNaN(parsedDate.getTime())
+            ? parsedDate.toISOString()
+            : undefined;
+
         chapters.push({
           name: chapterName,
-          path: chapterUrl.replace(this.site, ''),
-          releaseTime: releaseTime?.toISOString(),
-          // chapterNumber: chapterNumber,
+          path: chapterPath,
+          releaseTime,
         });
       });
 
-      length = result.feed.entry.length;
-      startIndex += maxResults;
-    } while (length >= maxResults);
+      startIndex += entries.length;
+      if (totalResults > 0 && startIndex > totalResults) {
+        break;
+      }
+    }
 
     novel.chapters = chapters.reverse().map((c, i) => ({
       ...c,
-      name: c.name + ` - Ch. ${i + 1}`,
+      name: c.name ? `${c.name} - Ch. ${i + 1}` : `Capítulo ${i + 1}`,
       chapterNumber: i + 1,
     }));
     return novel;
@@ -240,6 +324,9 @@ class BlogDoAnonNovelsPlugin implements Plugin.PluginBase {
     const loadedCheerio = parseHTML(body);
 
     const $readerarea = loadedCheerio('.conteudo_teste');
+
+    // Remove embedded scripts, styles, and ad placeholders
+    $readerarea.find('script, style, ins').remove();
 
     // Remove empty paragraphs
     $readerarea.find('p').each((i, el) => {
