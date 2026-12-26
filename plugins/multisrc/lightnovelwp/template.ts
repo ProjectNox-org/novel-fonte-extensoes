@@ -13,6 +13,7 @@ type LightNovelWPOptions = {
   seriesPath?: string;
   customJs?: string;
   hasLocked?: boolean;
+  cleanSummary?: boolean;
 };
 
 export type LightNovelWPMetadata = {
@@ -427,6 +428,9 @@ export class LightNovelWPPlugin implements Plugin.PluginBase {
     }
 
     novel.summary = novel.summary.trim();
+    if (this.options?.cleanSummary) {
+      novel.summary = extractCleanSummary(html, novel.summary);
+    }
 
     return novel;
   }
@@ -542,4 +546,173 @@ function extractChapterNumber(data: string, tempChapter: Plugin.ChapterItem) {
   if (tempChapterNumber && tempChapterNumber[0]) {
     tempChapter.chapterNumber = parseInt(tempChapterNumber[0]);
   }
+}
+
+type SummaryNode = {
+  type?: string;
+  name?: string;
+  data?: string;
+  children?: SummaryNode[];
+};
+
+const SUMMARY_NOISE_SELECTOR =
+  'script, style, noscript, iframe, ins, .code-block, .sharedaddy, .adsbygoogle';
+
+const SUMMARY_CONTAINER_RE = /^(?:div|section|article|main)$/;
+const SUMMARY_BLOCK_RE =
+  /^(?:div|section|article|main|p|blockquote|hr|h[1-6]|ul|ol|table)$/;
+const SUMMARY_STOP_RE = /^aviso\b/i;
+
+const SUMMARY_DISCLAIMER_PATTERNS: RegExp[] = [
+  /direitos legais sobre a obra/i,
+  /solicitar a remo[çc][ãa]o/i,
+  /para outros assuntos e reclama[çc][õo]es/i,
+  /esta novel (?:[ée]|foi) traduzida pela/i,
+  /conte[úu]do [ée] agregado e divulgado/i,
+  /traduzido automaticamente por meio de intelig[êe]ncia artificial/i,
+];
+
+function normalizeInlineData(raw: string): string {
+  return raw.replace(/[\s\u00a0]+/g, ' ');
+}
+
+function normalizeSummaryText(raw: string): string {
+  return raw
+    .split('\n')
+    .map(line => line.replace(/[\s\u00a0]+/g, ' ').trim())
+    .filter(line => line.length > 0)
+    .join('\n');
+}
+
+function collectNodeText(node: SummaryNode): string {
+  if (node.type === 'text') {
+    return normalizeInlineData(node.data || '');
+  }
+  if (node.type === 'tag' && node.name?.toLowerCase() === 'br') {
+    return '\n';
+  }
+  if (!node.children || !node.children.length) {
+    return '';
+  }
+  let out = '';
+  for (const child of node.children) {
+    out += collectNodeText(child);
+  }
+  return out;
+}
+
+function hasBlockDescendant(node: SummaryNode): boolean {
+  if (!node.children || !node.children.length) {
+    return false;
+  }
+  for (const child of node.children) {
+    if (child.type !== 'tag') continue;
+    const tag = child.name?.toLowerCase() || '';
+    if (SUMMARY_BLOCK_RE.test(tag) || hasBlockDescendant(child)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function isSummaryDisclaimer(text: string): boolean {
+  for (const pattern of SUMMARY_DISCLAIMER_PATTERNS) {
+    if (pattern.test(text)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function extractCleanSummary(html: string, fallback: string): string {
+  const $ = load(html);
+  const root = $('div.entry-content, div[itemprop="description"]').first();
+  if (!root.length) return fallback;
+
+  root.find(SUMMARY_NOISE_SELECTOR).remove();
+
+  const state = {
+    paragraphs: [] as string[],
+    stopped: false,
+  };
+
+  const pushParagraph = (raw: string) => {
+    const text = normalizeSummaryText(raw);
+    if (!text) return;
+    if (SUMMARY_STOP_RE.test(text)) {
+      state.stopped = true;
+      return;
+    }
+    if (isSummaryDisclaimer(text)) {
+      return;
+    }
+    state.paragraphs.push(text);
+  };
+
+  const walk = (nodes: SummaryNode[]) => {
+    let inlineBuf = '';
+    const flushInline = () => {
+      if (!inlineBuf) return;
+      pushParagraph(inlineBuf);
+      inlineBuf = '';
+    };
+
+    for (let i = 0; i < nodes.length && !state.stopped; i++) {
+      const node = nodes[i];
+      if (node.type === 'text') {
+        inlineBuf += normalizeInlineData(node.data || '');
+        continue;
+      }
+      if (node.type !== 'tag') continue;
+
+      const tag = node.name?.toLowerCase() || '';
+      if (tag === 'br') {
+        inlineBuf += '\n';
+        continue;
+      }
+      if (tag === 'hr') {
+        flushInline();
+        if (!state.stopped && state.paragraphs.length > 0) {
+          state.stopped = true;
+          return;
+        }
+        continue;
+      }
+
+      if (SUMMARY_CONTAINER_RE.test(tag)) {
+        flushInline();
+        if (state.stopped) return;
+        if (hasBlockDescendant(node)) {
+          walk(node.children || []);
+        } else {
+          pushParagraph(collectNodeText(node));
+        }
+        continue;
+      }
+
+      if (tag === 'ul' || tag === 'ol') {
+        flushInline();
+        if (state.stopped) return;
+        walk(node.children || []);
+        continue;
+      }
+
+      if (SUMMARY_BLOCK_RE.test(tag)) {
+        flushInline();
+        if (state.stopped) return;
+        pushParagraph(collectNodeText(node));
+        continue;
+      }
+
+      inlineBuf += collectNodeText(node);
+    }
+
+    if (!state.stopped) {
+      flushInline();
+    }
+  };
+
+  walk(root.contents().toArray() as unknown as SummaryNode[]);
+
+  return state.paragraphs.length ? state.paragraphs.join('\n\n') : fallback;
 }

@@ -130,7 +130,9 @@
     "sourceName": "Central Novel",
     "options": {
       "lang": "Portuguese",
-      "reverseChapters": true
+      "reverseChapters": true,
+      "cleanSummary": true,
+      "versionIncrements": 1
     }
   },
   {
