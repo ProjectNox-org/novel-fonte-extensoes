@@ -18,13 +18,22 @@ const NOVEL_PAGE_SLUG =
   /(?:^|-)(?:portugues-pt-br|pt-br-portugues|light-novel-pt-br|light-novel-portugues)$/;
 const SUPPORT_NOTICE = /^\s*apoie o site/i;
 const SINOPSE = /^\s*(?:sinopse|sobre)\s*:\s*/i;
-const REST_LATEST =
-  '/wp-json/wp/v2/posts?categories=26&orderby=date&order=desc&_embed=wp:featuredmedia&_fields=link,title,_embedded';
+const REST_POST_FIELDS = 'slug,link,title,featured_media,_links,_embedded';
+const REST_LATEST = `/wp-json/wp/v2/posts?categories=26&orderby=date&order=desc&_embed=wp:featuredmedia&_fields=${REST_POST_FIELDS}`;
+const COVER_CHECK_CONCURRENCY = 6;
+
+type RestMedia = {
+  id?: number;
+  source_url?: string;
+  guid?: { rendered?: string };
+};
 
 type RestPost = {
+  slug?: string;
   link: string;
   title?: { rendered?: string };
-  _embedded?: { 'wp:featuredmedia'?: { source_url?: string }[] };
+  featured_media?: number;
+  _embedded?: { 'wp:featuredmedia'?: RestMedia[] };
 };
 
 type IndexNovel = Plugin.NovelItem & { finished: boolean };
@@ -34,7 +43,7 @@ class AnimeCenterBR implements Plugin.PluginBase {
   name = 'Anime Center BR';
   site = 'https://animecenterbr.com';
   icon = 'src/pt-br/animecenterbr/icon.png';
-  version = '1.0.1';
+  version = '1.0.2';
 
   private async request(url: string) {
     const response = await fetchApi(url);
@@ -110,6 +119,145 @@ class AnimeCenterBR implements Plugin.PluginBase {
       .map(({ name, path, cover }) => ({ name, path, cover }));
   }
 
+  private mediaCandidates(media: RestMedia | undefined): string[] {
+    const urls: string[] = [];
+    for (const candidate of [media?.source_url, media?.guid?.rendered]) {
+      if (candidate && !urls.includes(candidate)) {
+        urls.push(candidate);
+      }
+    }
+    return urls;
+  }
+
+  private async firstReachableCover(
+    urls: string[],
+  ): Promise<string | undefined> {
+    for (const url of urls) {
+      const reachable = await this.coverIfReachable(url);
+      if (reachable) return reachable;
+    }
+    return undefined;
+  }
+
+  private async resolvePostCovers(
+    posts: RestPost[],
+  ): Promise<Map<string, string>> {
+    const candidatesByPath = new Map<string, string[]>();
+    const missingByMediaId = new Map<number, string[]>();
+
+    for (const post of posts) {
+      const path = this.sitePath(post.link);
+      if (!path) continue;
+      const embedded = this.mediaCandidates(
+        post._embedded?.['wp:featuredmedia']?.[0],
+      );
+      if (embedded.length) {
+        candidatesByPath.set(path, embedded);
+      } else if (post.featured_media && post.featured_media > 0) {
+        const paths = missingByMediaId.get(post.featured_media) || [];
+        paths.push(path);
+        missingByMediaId.set(post.featured_media, paths);
+      }
+    }
+
+    if (missingByMediaId.size) {
+      try {
+        const ids = Array.from(missingByMediaId.keys()).join(',');
+        const mediaResponse = await fetchApi(
+          `${this.site}/wp-json/wp/v2/media?include=${ids}&per_page=100&_fields=id,source_url,guid`,
+        );
+        if (mediaResponse.ok) {
+          const mediaItems: RestMedia[] = await mediaResponse.json();
+          if (Array.isArray(mediaItems)) {
+            for (const media of mediaItems) {
+              if (!media.id) continue;
+              const paths = missingByMediaId.get(media.id);
+              const urls = this.mediaCandidates(media);
+              if (!paths || !urls.length) continue;
+              for (const path of paths) {
+                candidatesByPath.set(path, urls);
+              }
+            }
+          }
+        }
+      } catch {
+        // Leave unresolved covers undefined if the media batch fails.
+      }
+    }
+
+    const covers = new Map<string, string>();
+    const entries = Array.from(candidatesByPath.entries());
+    for (let i = 0; i < entries.length; i += COVER_CHECK_CONCURRENCY) {
+      const batch = entries.slice(i, i + COVER_CHECK_CONCURRENCY);
+      await Promise.all(
+        batch.map(async ([path, urls]) => {
+          const cover = await this.firstReachableCover(urls);
+          if (cover) covers.set(path, cover);
+        }),
+      );
+    }
+    return covers;
+  }
+
+  private async attachCovers(
+    novels: Plugin.NovelItem[],
+  ): Promise<Plugin.NovelItem[]> {
+    const slugs = novels
+      .map(novel => novel.path.replace(/^\/|\/$/g, ''))
+      .filter(Boolean);
+    if (!slugs.length) return novels;
+    try {
+      const response = await fetchApi(
+        `${this.site}/wp-json/wp/v2/posts?slug=${slugs.map(encodeURIComponent).join(',')}&per_page=${slugs.length}&_embed=wp:featuredmedia&_fields=${REST_POST_FIELDS}`,
+      );
+      if (!response.ok) return novels;
+      const posts: RestPost[] = await response.json();
+      if (!Array.isArray(posts) || !posts.length) return novels;
+      const covers = await this.resolvePostCovers(posts);
+      return novels.map(novel => ({
+        ...novel,
+        cover: covers.get(novel.path) ?? novel.cover,
+      }));
+    } catch {
+      return novels;
+    }
+  }
+
+  private async featuredCoverBySlug(slug: string): Promise<string | undefined> {
+    if (!slug) return undefined;
+    try {
+      const response = await fetchApi(
+        `${this.site}/wp-json/wp/v2/posts?slug=${encodeURIComponent(slug)}&_embed=wp:featuredmedia&_fields=featured_media,_links,_embedded`,
+      );
+      if (!response.ok) return undefined;
+      const posts: RestPost[] = await response.json();
+      const post = Array.isArray(posts) ? posts[0] : undefined;
+      if (!post) return undefined;
+
+      const embedded = this.mediaCandidates(
+        post._embedded?.['wp:featuredmedia']?.[0],
+      );
+      const embeddedCover = await this.firstReachableCover(embedded);
+      if (embeddedCover) return embeddedCover;
+
+      if (post.featured_media && post.featured_media > 0) {
+        const mediaResponse = await fetchApi(
+          `${this.site}/wp-json/wp/v2/media/${post.featured_media}?_fields=id,source_url,guid`,
+        );
+        if (mediaResponse.ok) {
+          const media: RestMedia = await mediaResponse.json();
+          const fallback = this.mediaCandidates(media).filter(
+            url => !embedded.includes(url),
+          );
+          return this.firstReachableCover(fallback);
+        }
+      }
+      return undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
   /** Novels in the "Light Novels" category, most recently added first. */
   private async latestNovels(pageNo: number): Promise<Plugin.NovelItem[]> {
     const response = await fetchApi(
@@ -121,6 +269,7 @@ class AnimeCenterBR implements Plugin.PluginBase {
       throw new Error(`Anime Center BR: HTTP ${response.status}.`);
     }
     const posts: RestPost[] = await response.json();
+    const covers = await this.resolvePostCovers(posts);
     const novels: Plugin.NovelItem[] = [];
     for (const post of posts) {
       const path = this.sitePath(post.link);
@@ -133,7 +282,7 @@ class AnimeCenterBR implements Plugin.PluginBase {
       novels.push({
         name,
         path,
-        cover: post._embedded?.['wp:featuredmedia']?.[0]?.source_url,
+        cover: covers.get(path),
       });
     }
     return novels;
@@ -145,7 +294,7 @@ class AnimeCenterBR implements Plugin.PluginBase {
   ): Promise<Plugin.NovelItem[]> {
     // The site has no popularity ranking: browsing is its A-Z catalogue.
     if (showLatestNovels) return this.latestNovels(pageNo);
-    return this.page(await this.catalogue(), pageNo);
+    return this.attachCovers(this.page(await this.catalogue(), pageNo));
   }
 
   async searchNovels(
@@ -157,12 +306,14 @@ class AnimeCenterBR implements Plugin.PluginBase {
     const tokens = searchTerm.toLowerCase().split(/\s+/).filter(Boolean);
     if (!tokens.length) return [];
     const novels = await this.catalogue();
-    return this.page(
-      novels.filter(novel => {
-        const name = novel.name.toLowerCase();
-        return tokens.every(token => name.includes(token));
-      }),
-      pageNo,
+    return this.attachCovers(
+      this.page(
+        novels.filter(novel => {
+          const name = novel.name.toLowerCase();
+          return tokens.every(token => name.includes(token));
+        }),
+        pageNo,
+      ),
     );
   }
 
@@ -189,7 +340,10 @@ class AnimeCenterBR implements Plugin.PluginBase {
     try {
       const url = new URL(src, this.site).href;
       const response = await fetchApi(url, { method: 'HEAD' });
-      return response.ok ? url : undefined;
+      const contentType = response.headers?.get('content-type');
+      return response.ok && (!contentType || /^image\//i.test(contentType))
+        ? url
+        : undefined;
     } catch {
       return undefined;
     }
@@ -301,10 +455,16 @@ class AnimeCenterBR implements Plugin.PluginBase {
       paragraphs.push(text);
     }
 
+    const slug = selfPath.replace(/^\/|\/$/g, '');
+    const cover =
+      (await this.coverIfReachable(
+        body.find('img[src]').first().attr('src'),
+      )) || (await this.featuredCoverBySlug(slug));
+
     return {
       path: novelPath,
       name,
-      cover: await this.coverIfReachable(body.find('img[src]').attr('src')),
+      cover,
       author: details['autor'],
       genres: genres || undefined,
       status: this.status(details['status'], listed?.finished),
