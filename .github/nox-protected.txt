@@ -21,6 +21,11 @@ README.md
 
 # Local Nox fixes preserved across upstream sync
 plugins/english/fucknovelpia.ts
+plugins/multisrc/lightnovelwp
+plugins/portuguese/animecenterbr.ts
+plugins/portuguese/blnovels.ts
+plugins/portuguese/blogdoamonnovels.ts
+plugins/portuguese/tsundoku.ts
 
 # Lockfiles and dependency pins managed by Project Nox security audits
 package.json
