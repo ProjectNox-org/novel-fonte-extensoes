@@ -197,11 +197,11 @@ describe('FuckNovelpia parseChapter', () => {
 
 const NOVEL_PAGE = `<!doctype html><html><head><title>Sample Novel</title>
 <script type="application/ld+json">{"@type":"Book","name":"Sample Novel","image":"https://example.com/c.jpg","description":"A summary.","author":{"name":"Someone"},"genre":["Action","Fantasy"]}</script></head>
-<body><h1>Sample Novel</h1><span class="status-badge">Ongoing</span>
-<ul id="chapter-list">
-<li data-ch="1"><a href="/chapter.php?hash=abc&ch=0001"><span class="chapter-item-main">Chapter 1</span></a></li>
-<li data-ch="2"><a href="/chapter.php?hash=abc&ch=0002"><span class="chapter-item-main">Chapter 2</span><span class="chapter-item-flag">IMG</span></a></li>
-</ul></body></html>`;
+<body><h1>Sample Novel</h1><ul class="novel-meta-line"><li>Ongoing</li></ul>
+<ol class="ch-list">
+<li data-ch="1"><a href="/chapter.php?hash=abc&ch=0001" data-ch-num="1"><span class="ch-list__lbl">Chapter 1</span></a></li>
+<li data-ch="2"><a href="/chapter.php?hash=abc&ch=0002" data-ch-num="2"><span class="ch-list__lbl">Chapter 2</span><span class="ch-list__flag">IMG</span></a></li>
+</ol></body></html>`;
 
 // Invented wording: the site's real limit page has not been seen.
 const LIMIT_NOTICE = `<!doctype html><html><head><title>FuckNovelpia</title><script>ignored()</script></head>
@@ -346,7 +346,9 @@ describe('FuckNovelpia refused and limited pages', () => {
   it('still retries a 429 once for lists and chapters', async () => {
     answers = [
       { status: 429 },
-      { body: '<div class="card-book"><a href="/novel/a">x</a></div>' },
+      {
+        body: '<li class="book"><a href="/novel/a"><h3 class="book__title">x</h3></a></li>',
+      },
     ];
     assert.equal((await plugin.searchNovels('a', 1)).length, 1);
     assert.equal(calls, 2);
