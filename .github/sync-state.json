@@ -1,7 +1,25 @@
 {
-  "deferred_conflicts": {},
-  "last_synced_upstream": "19f12ca09e4362bb33509338835320de89fb3cc7",
-  "protected_sync_status": {},
+  "deferred_conflicts": {
+    "plugins/english/fucknovelpia": {
+      "conflicted_files": [
+        "plugins/english/fucknovelpia.ts"
+      ],
+      "detected_at": "2026-12-26T06:31:03+00:00",
+      "kind": "merge_conflict",
+      "local_versions": {
+        "FuckNovelpia": "1.1.9"
+      },
+      "reason": "3-way merge conflict; preserved Project Nox implementation",
+      "upstream_sha": "8a9564b8e3f4026abe700cada844874a89269b47",
+      "upstream_versions": {
+        "FuckNovelpia": "1.1.7"
+      }
+    }
+  },
+  "last_synced_upstream": "8a9564b8e3f4026abe700cada844874a89269b47",
+  "protected_sync_status": {
+    "plugins/english/fucknovelpia": "CONFLICT_ISOLATED_NOX_WINS"
+  },
   "upstream_branch": "master",
   "upstream_repo": "LNReader/lnreader-plugins"
 }
