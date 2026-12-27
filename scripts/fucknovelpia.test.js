@@ -181,6 +181,86 @@ describe('FuckNovelpia parseChapter', () => {
     assert.match(html, /page-1\.png/);
   });
 
+  it('throws InvalidResponse instead of rendering the anti-CLI/script notice inside .reader', async () => {
+    const notice = `<!doctype html><html><head><title>Chapter 1</title></head>
+<body>
+<div class="reader">
+  <p>Automated CLI/script chapter scraping is prohibited on FuckNovelpia so the reader stays fast for real readers.</p>
+  <p>Open fucknovelpia.com in a standard browser (or official LNReader) to read online or use the official download (EPUB) button on the novel page.</p>
+  <p>Reference: e9c8f9f41039 · Chapter 1</p>
+</div>
+</body></html>`;
+    fetchImpl = async () => mockResponse({ status: 200, body: notice });
+
+    await assert.rejects(
+      () => plugin.parseChapter('chapter.php?hash=abc&ch=0001'),
+      err => {
+        assert.equal(err.code, 'Invalid response from source.');
+        assert.equal(err.status, 403);
+        assert.match(err.message, /CLI\/script/i);
+        assert.match(err.message, /WebView/i);
+        return true;
+      },
+    );
+  });
+
+  it('throws InvalidResponse for the Portuguese anti-CLI/script notice outside .reader', async () => {
+    const noticePt = `<!doctype html><html><head><title>FuckNovelpia</title></head>
+<body><main><p>A coleta automatizada de capítulos CLI/script é proibida no FuckNovelpia para que o leitor permaneça rápido para leitores reais. Abra fucknovelpia.com em um navegador padrão (ou LNReader oficial). Referência: e9c8f9f41039 · Capítulo 1</p></main></body></html>`;
+    fetchImpl = async () => mockResponse({ status: 200, body: noticePt });
+
+    await assert.rejects(
+      () => plugin.parseChapter('chapter.php?hash=abc&ch=0001'),
+      err => {
+        assert.equal(err.code, 'Invalid response from source.');
+        assert.equal(err.status, 403);
+        assert.match(err.message, /coleta automatizada/i);
+        assert.match(err.message, /WebView/i);
+        return true;
+      },
+    );
+  });
+
+  it('does not false-positive on long normal chapters mentioning FuckNovelpia or CLI', async () => {
+    const longBody = `<div class="reader"><p>${'The knight raised his blade. '.repeat(60)}</p><p>He joked about CLI/script scraping on FuckNovelpia.</p></div>`;
+    fetchImpl = async () => mockResponse({ status: 200, body: longBody });
+    const html = await plugin.parseChapter('chapter.php?hash=abc&ch=0004');
+    assert.match(html, /knight raised his blade/);
+  });
+
+  it('sends standard HTML navigation headers without overriding User-Agent', async () => {
+    let seenInit;
+    fetchImpl = async (_url, init) => {
+      seenInit = init;
+      return mockResponse({ body: NORMAL_CHAPTER });
+    };
+    await plugin.parseChapter('chapter.php?hash=abc&ch=0001');
+    assert.equal(seenInit.headers.Referer, 'https://fucknovelpia.com/');
+    assert.match(seenInit.headers.Accept, /text\/html/);
+    assert.equal(seenInit.headers['Accept-Language'], 'en-US,en;q=0.9');
+    assert.notEqual(
+      seenInit.headers['User-Agent'],
+      undefined,
+      'node fallback UA comes from @libs/fetch, not a hardcoded override in FuckNovelpia',
+    );
+    assert.equal(plugin.version, '1.1.11');
+  });
+
+  it('throws InvalidResponse instead of returning empty list on nekori-disabled notice', async () => {
+    const noticeHtml = `<!doctype html><html><head><title>[NOTICE] Nekori Is Disabled — Use fucknovelpia.com or Official LNReader</title></head><body><div class="grid"><div class="card-book"><a href="/novel/nekori-disabled">Notice</a></div></div></body></html>`;
+    fetchImpl = async () => mockResponse({ status: 200, body: noticeHtml });
+
+    await assert.rejects(
+      () => plugin.searchNovels('witch', 1),
+      err => {
+        assert.equal(err.code, 'Invalid response from source.');
+        assert.equal(err.status, 403);
+        assert.match(err.message, /Nekori Is Disabled/i);
+        return true;
+      },
+    );
+  });
+
   it('waits before a second chapter fetch that arrives within the gap', async () => {
     const waits = [];
     plugin.sleep = async ms => {

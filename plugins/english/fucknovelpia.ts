@@ -96,13 +96,42 @@ function isChallengeBody(
   );
 }
 
+function isAutomatedAccessNotice(text: string): boolean {
+  const normalized = text.replace(/\s+/g, ' ').trim();
+  if (!normalized || normalized.length > 1200) return false;
+  const mentionsCliScriptBlock =
+    /\bcli\s*\/\s*script\b/i.test(normalized) &&
+    /\b(?:prohibited|proibida|blocked|bloquead[ao]|forbidden)\b/i.test(
+      normalized,
+    );
+  const mentionsFuckNovelpiaNotice =
+    /\bfucknovelpia\b/i.test(normalized) &&
+    /\b(?:automated|automatizad[ao]|scraper|scraping|coleta)\b/i.test(
+      normalized,
+    ) &&
+    /\b(?:epub|lnreader|standard browser|navegador padr[ãa]o|reference|refer[êe]ncia)\b/i.test(
+      normalized,
+    );
+  return mentionsCliScriptBlock || mentionsFuckNovelpiaNotice;
+}
+
 class FuckNovelpia implements Plugin.PluginBase {
   id = 'FuckNovelpia';
   name = 'FuckNovelpia';
   icon = 'src/en/fucknovelpia/icon.png';
   site = 'https://fucknovelpia.com/';
-  version = '1.1.10';
+  version = '1.1.11';
   lastChapterFetchAt = 0;
+
+  // Do not override User-Agent: fetchApi sends the app's native WebView agent
+  // so cf_clearance cookies earned in WebView stay valid across retries
+  // (issue #2730 / #2988). Only send standard HTML navigation headers.
+  private headers = {
+    Accept:
+      'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8',
+    'Accept-Language': 'en-US,en;q=0.9',
+    Referer: this.site,
+  };
 
   sleep(ms: number): Promise<void> {
     return new Promise(resolve => setTimeout(resolve, ms));
@@ -217,7 +246,7 @@ class FuckNovelpia implements Plugin.PluginBase {
     if (isChapter) {
       await this.paceChapterFetch();
     }
-    let response = await fetchApi(url);
+    let response = await fetchApi(url, { headers: this.headers });
     if (response.status === 429 && retryRateLimit) {
       // Its 429s usually omit Retry-After, and Number(null) is 0, so parse it
       // explicitly to keep the fallback wait instead of retrying instantly.
@@ -227,7 +256,7 @@ class FuckNovelpia implements Plugin.PluginBase {
       );
       const waitMs = (isNaN(retryAfter) ? 2 : Math.min(retryAfter, 10)) * 1000;
       await this.sleep(waitMs);
-      response = await fetchApi(url);
+      response = await fetchApi(url, { headers: this.headers });
     }
     const body = await response.text();
     this.throwIfBlocked(response, body, url, isChapter);
@@ -250,6 +279,13 @@ class FuckNovelpia implements Plugin.PluginBase {
   }
 
   parseNovelsList(cheerio: CheerioAPI): Plugin.NovelItem[] {
+    if (cheerio('a[href*="/novel/nekori-disabled"]').length > 0) {
+      throw pluginError(
+        ERROR_MESSAGES.InvalidResponse,
+        cheerio('title').text().trim() || SITE_WEBVIEW_HINT,
+        403,
+      );
+    }
     const novels: Plugin.NovelItem[] = [];
     const seen = new Set<string>();
     // Redesign: <li class="book"><a href="/novel/slug"><div class="book__cover">
@@ -285,6 +321,13 @@ class FuckNovelpia implements Plugin.PluginBase {
     const link = this.site + 'updates.php';
     const html = await this.fetchHtml(link);
     const loadedCheerio = parseHTML(html);
+    if (loadedCheerio('a[href*="/novel/nekori-disabled"]').length > 0) {
+      throw pluginError(
+        ERROR_MESSAGES.InvalidResponse,
+        loadedCheerio('title').text().trim() || SITE_WEBVIEW_HINT,
+        403,
+      );
+    }
     const novels: Plugin.NovelItem[] = [];
     const seen = new Set<string>();
 
@@ -559,13 +602,31 @@ class FuckNovelpia implements Plugin.PluginBase {
     // chapter — never report a false empty-success. Image-only chapters are
     // valid and must not be treated as empty.
     if (!chapter.length) {
+      if (isAutomatedAccessNotice($('body').text())) {
+        const siteMsg = this.siteMessage(body);
+        throw pluginError(
+          ERROR_MESSAGES.InvalidResponse,
+          siteMsg ? `${siteMsg} ${CHAPTER_WEBVIEW_HINT}` : CHAPTER_WEBVIEW_HINT,
+          403,
+        );
+      }
       throw pluginError(ERROR_MESSAGES.EmptyContent, CHAPTER_WEBVIEW_HINT);
     }
 
-    const html = chapter.html()?.replace(/&nbsp;/g, ' ') ?? '';
-    if (!chapter.text().trim() && !chapter.find('img').length) {
+    const chapterText = chapter.text().trim();
+    const hasImages = chapter.find('img').length > 0;
+    if (!chapterText && !hasImages) {
       throw pluginError(ERROR_MESSAGES.EmptyContent, CHAPTER_WEBVIEW_HINT);
     }
+    if (!hasImages && isAutomatedAccessNotice(chapterText)) {
+      const siteMsg = this.siteMessage(body);
+      throw pluginError(
+        ERROR_MESSAGES.InvalidResponse,
+        siteMsg ? `${siteMsg} ${CHAPTER_WEBVIEW_HINT}` : CHAPTER_WEBVIEW_HINT,
+        403,
+      );
+    }
+    const html = chapter.html()?.replace(/&nbsp;/g, ' ') ?? '';
     return html;
   }
 
