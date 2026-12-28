@@ -25,7 +25,9 @@ plugins/multisrc/lightnovelwp
 plugins/portuguese/animecenterbr.ts
 plugins/portuguese/blnovels.ts
 plugins/portuguese/blogdoamonnovels.ts
+plugins/portuguese/drivedepobre.ts
 plugins/portuguese/tsundoku.ts
+public/static/src/pt-br/drivedepobre/icon.png
 
 # Lockfiles and dependency pins managed by Project Nox security audits
 package.json
