@@ -434,6 +434,27 @@ class SyncUpstreamIntegrationTests(unittest.TestCase):
             check=False,
         )
         self.assertEqual(after_check.returncode, 0, msg=after_check.stdout + after_check.stderr)
+        self.assertIn("Unresolved isolated sync conflicts (2)", after_check.stderr)
+
+        # --fail-on-conflicts must exit 1 while conflicts remain in sync-conflicts.json
+        strict_check = subprocess.run(
+            [sys.executable, str(CONSISTENCY_SCRIPT), "--repo", str(self.local_repo), "--fail-on-conflicts"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(strict_check.returncode, 1, msg=strict_check.stdout + strict_check.stderr)
+        self.assertIn("Unresolved isolated sync conflicts (2)", strict_check.stderr)
+
+        # Reconciling sync-conflicts.json clears the warning and makes --fail-on-conflicts pass
+        (self.local_repo / ".github/sync-conflicts.json").write_text("{}\n", encoding="utf-8")
+        clean_strict = subprocess.run(
+            [sys.executable, str(CONSISTENCY_SCRIPT), "--repo", str(self.local_repo), "--fail-on-conflicts"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(clean_strict.returncode, 0, msg=clean_strict.stdout + clean_strict.stderr)
 
 
 if __name__ == "__main__":

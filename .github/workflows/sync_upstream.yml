@@ -92,6 +92,20 @@ jobs:
           fi
 
           if [ "$REMOTE_SHA" = "$LAST_SHA" ]; then
+            CONFLICTS_JSON=$(gh api "repos/${REPO}/contents/.github/sync-conflicts.json?ref=main" -H "Accept: application/vnd.github.raw" 2>/dev/null || echo "{}")
+            CONFLICT_COUNT=$(printf '%s' "$CONFLICTS_JSON" | jq -r 'if type == "object" then (keys | length) else 0 end' 2>/dev/null || echo "0")
+            if [ "${CONFLICT_COUNT:-0}" -gt 0 ]; then
+              echo "should_sync=false" >> "$GITHUB_OUTPUT"
+              echo "reason=up_to_date_with_conflicts" >> "$GITHUB_OUTPUT"
+              echo "::warning::Upstream at $REMOTE_SHA matches sync-state.json, but ${CONFLICT_COUNT} unresolved conflict(s) remain in .github/sync-conflicts.json."
+              echo "EARLY_EXIT_WITH_CONFLICTS: upstream=$REMOTE_SHA recorded=$LAST_SHA conflicts=$CONFLICT_COUNT"
+              {
+                echo "### Check: up to date, BUT unresolved conflicts remain"
+                echo "- Upstream HEAD: \`$REMOTE_SHA\`"
+                echo "- Unresolved conflicts: \`$CONFLICT_COUNT\` (ver \`.github/sync-conflicts.json\`)"
+              } >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
             echo "should_sync=false" >> "$GITHUB_OUTPUT"
             echo "reason=up_to_date" >> "$GITHUB_OUTPUT"
             echo "EARLY_EXIT: upstream=$REMOTE_SHA recorded=$LAST_SHA"

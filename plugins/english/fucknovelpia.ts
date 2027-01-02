@@ -120,7 +120,7 @@ class FuckNovelpia implements Plugin.PluginBase {
   name = 'FuckNovelpia';
   icon = 'src/en/fucknovelpia/icon.png';
   site = 'https://fucknovelpia.com/';
-  version = '1.1.11';
+  version = '1.1.12';
   lastChapterFetchAt = 0;
 
   // Do not override User-Agent: fetchApi sends the app's native WebView agent
@@ -200,6 +200,35 @@ class FuckNovelpia implements Plugin.PluginBase {
     if (isChallengeBody(body, url, response.url)) {
       throw pluginError(ERROR_MESSAGES.Captcha, hint, 403);
     }
+    const noticeMessage = this.nekoriNoticeMessage(body);
+    if (noticeMessage) {
+      throw pluginError(
+        ERROR_MESSAGES.InvalidResponse,
+        noticeMessage,
+        response.status,
+      );
+    }
+  }
+
+  // Clients the site takes for Nekori receive a 200 "[NOTICE] Nekori Is
+  // Disabled" page across list, novel and chapter URLs (LNReader issue #3069).
+  // The page is built to parse as a one-item list / one-chapter Book, so
+  // check its title here and report the site's message directly.
+  nekoriNoticeMessage(body: string): string {
+    if (!/<title[^>]*>\s*\[NOTICE\]\s*Nekori Is Disabled/i.test(body)) {
+      return '';
+    }
+    const $ = parseHTML(body);
+    const summary = $('.hero-summary')
+      .first()
+      .text()
+      .replace(/\s+/g, ' ')
+      .trim();
+    const text =
+      summary ||
+      $('h1').first().text().trim() ||
+      $('title').first().text().trim();
+    return text ? `Site says: "${text}"` : '';
   }
 
   // The readable text of a page that is not the one we asked for, or '' when it

@@ -166,18 +166,33 @@ def check_pending(repo_root: Path) -> int:
     return 2
 
 
-def validate_repo(repo_root: Path, *, require_catalog: bool = False) -> int:
+def validate_repo(
+    repo_root: Path,
+    *,
+    require_catalog: bool = False,
+    fail_on_conflicts: bool = False,
+) -> int:
     """Run structural consistency checks on sync metadata and optional built catalog."""
     errors: list[str] = []
+    conflicts_data: Any = {}
     for rel in (".github/sync-state.json", ".github/sync-conflicts.json"):
         p = repo_root / rel
         if not p.is_file():
             errors.append(f"Missing required metadata file: {rel}")
             continue
         try:
-            load_json_file(p, {})
+            loaded = load_json_file(p, {})
+            if rel.endswith("sync-conflicts.json"):
+                conflicts_data = loaded
         except json.JSONDecodeError as exc:
             errors.append(f"Invalid JSON in {rel}: {exc}")
+
+    if isinstance(conflicts_data, dict) and conflicts_data:
+        msg = f"Unresolved isolated sync conflicts ({len(conflicts_data)}): {', '.join(sorted(conflicts_data))}"
+        if fail_on_conflicts:
+            errors.append(msg)
+        else:
+            print(f"[Consistency] WARNING: {msg}", file=sys.stderr)
 
     marker_files = scan_conflict_markers(repo_root)
     if marker_files:
@@ -211,16 +226,17 @@ def main() -> int:
     parser.add_argument("--repo", default=".", help="Path inside git repository")
     parser.add_argument("--check-pending", action="store_true", help="Exit 2 if upstream has pending updates")
     parser.add_argument("--validate-catalog", action="store_true", help="Require and verify compiled catalog")
+    parser.add_argument("--fail-on-conflicts", action="store_true", help="Exit 1 if .github/sync-conflicts.json is non-empty")
     args = parser.parse_args()
 
     repo_root = find_repo_root(Path(args.repo).resolve())
     if args.check_pending:
-        rc = validate_repo(repo_root, require_catalog=False)
+        rc = validate_repo(repo_root, require_catalog=False, fail_on_conflicts=args.fail_on_conflicts)
         if rc != 0:
             return rc
         return check_pending(repo_root)
 
-    return validate_repo(repo_root, require_catalog=args.validate_catalog)
+    return validate_repo(repo_root, require_catalog=args.validate_catalog, fail_on_conflicts=args.fail_on_conflicts)
 
 
 if __name__ == "__main__":

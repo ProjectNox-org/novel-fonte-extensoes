@@ -244,7 +244,7 @@ describe('FuckNovelpia parseChapter', () => {
       undefined,
       'node fallback UA comes from @libs/fetch, not a hardcoded override in FuckNovelpia',
     );
-    assert.equal(plugin.version, '1.1.11');
+    assert.equal(plugin.version, '1.1.12');
   });
 
   it('throws InvalidResponse instead of returning empty list on nekori-disabled notice', async () => {
@@ -255,7 +255,7 @@ describe('FuckNovelpia parseChapter', () => {
       () => plugin.searchNovels('witch', 1),
       err => {
         assert.equal(err.code, 'Invalid response from source.');
-        assert.equal(err.status, 403);
+        assert.equal(err.status, 200);
         assert.match(err.message, /Nekori Is Disabled/i);
         return true;
       },
